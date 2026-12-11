@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.3.0](https://github.com/kakilangit/spaeti/compare/v0.2.0...v0.3.0) (2026-12-11)
+
+
+### Features
+
+* **workflows:** configurable runners, cache off on self-hosted, fork guard, timeouts ([#11](https://github.com/kakilangit/spaeti/issues/11)) ([a63354c](https://github.com/kakilangit/spaeti/commit/a63354c7b3b1efaaac15ffcf3d945a56e4e7441aa3e6900e650d4c26ec941229))
+
 ## [0.2.0](https://github.com/kakilangit/spaeti/compare/v0.1.0...v0.2.0) (2026-12-11)
 
 
