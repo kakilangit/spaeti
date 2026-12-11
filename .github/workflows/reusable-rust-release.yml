@@ -264,10 +264,13 @@ jobs:
           PACKAGES: ${{ inputs.packages }}
         shell: bash
         run: |
-          VERSION=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/^version = "(.*)"/\1/')
+          # Anchor on the closing quote: the line may end in a comment
+          # (`version = "0.8.0" # x-release-please-version`), which a greedy
+          # match would swallow into the version and break the URL.
+          VERSION=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')
           if [ -z "$PACKAGES" ]; then
             # Empty input: publish the root crate only.
-            set -- "$(grep -m1 '^name = ' Cargo.toml | sed -E 's/^name = "(.*)"/\1/')"
+            set -- "$(grep -m1 '^name = ' Cargo.toml | sed -E 's/^name = "([^"]+)".*/\1/')"
           else
             set -- $PACKAGES
           fi
@@ -352,7 +355,7 @@ jobs:
         shell: bash
         run: |
           if [ -z "$PACKAGES" ]; then
-            PACKAGES=$(grep -m1 '^name = ' Cargo.toml | sed -E 's/^name = "(.*)"/\1/')
+            PACKAGES=$(grep -m1 '^name = ' Cargo.toml | sed -E 's/^name = "([^"]+)".*/\1/')
           fi
           for crate in $PACKAGES; do
             echo "Verifying $crate@$VERSION exists on crates.io..."
