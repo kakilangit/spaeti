@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.5.1](https://github.com/kakilangit/spaeti/compare/v0.5.0...v0.5.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **release:** npm publish no longer waits on crates.io ([#17](https://github.com/kakilangit/spaeti/issues/17)) ([8e44369](https://github.com/kakilangit/spaeti/commit/8e44369eafe707ad2461942c9fc6e535a81ff612642391ec4aa2020a7455e5d1))
+* **release:** strip the version comment before building registry URLs ([#19](https://github.com/kakilangit/spaeti/issues/19)) ([d7e03e1](https://github.com/kakilangit/spaeti/commit/d7e03e1c9d565da8ee3675f20ac4a37c71c1da6560b4d5303f6774597492df1c))
+
 ## [0.5.0](https://github.com/kakilangit/spaeti/compare/v0.4.0...v0.5.0) (2026-12-11)
 
 
