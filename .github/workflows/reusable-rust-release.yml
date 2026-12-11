@@ -14,6 +14,14 @@ on:
         type: string
         required: false
         default: '["ubuntu-latest"]'
+      fetch-locked:
+        description: >-
+          Run `cargo fetch --locked` before the checks — true only where
+          Cargo.lock is committed (applications); libraries that ignore it
+          must leave this false.
+        type: boolean
+        required: false
+        default: false
       use-cache:
         description: Enable the GitHub Actions cache — false on self-hosted runners (they keep cargo home/target)
         type: boolean

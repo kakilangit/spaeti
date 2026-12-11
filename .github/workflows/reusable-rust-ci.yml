@@ -28,6 +28,14 @@ on:
         type: number
         required: false
         default: 20
+      fetch-locked:
+        description: >-
+          Run `cargo fetch --locked` before the checks — true only where
+          Cargo.lock is committed (applications); libraries that ignore it
+          must leave this false.
+        type: boolean
+        required: false
+        default: false
       use-cache:
         description: Enable the GitHub Actions cache — false on self-hosted runners (they keep cargo home/target)
         type: boolean
@@ -116,6 +124,7 @@ jobs:
           tool: cargo-deny
 
       - name: Nothing resolves beyond the committed lockfile
+        if: inputs.fetch-locked
         run: cargo fetch --locked
 
       - name: cargo deny check
