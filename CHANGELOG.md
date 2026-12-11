@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.1](https://github.com/kakilangit/spaeti/compare/v0.8.0...v0.8.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **workflows:** the gate job installs clippy and rustfmt ([#32](https://github.com/kakilangit/spaeti/issues/32)) ([7044747](https://github.com/kakilangit/spaeti/commit/7044747dfb18d8a69bc00094b58bd539a7b048ed5f4ac281831dfb1436ba37ca))
+
 ## [0.8.0](https://github.com/kakilangit/spaeti/compare/v0.7.2...v0.8.0) (2026-12-11)
 
 
