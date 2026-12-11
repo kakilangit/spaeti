@@ -7,7 +7,64 @@
     ".": {
       "release-type": "simple",
       "include-component-in-tag": false,
-      "initial-version": "0.1.0"
+      "initial-version": "0.1.0",
+      "changelog-sections": [
+        {
+          "type": "feat",
+          "section": "Features"
+        },
+        {
+          "type": "fix",
+          "section": "Bug Fixes"
+        },
+        {
+          "type": "perf",
+          "section": "Performance Improvements"
+        },
+        {
+          "type": "security",
+          "section": "Security"
+        },
+        {
+          "type": "revert",
+          "section": "Reverts"
+        },
+        {
+          "type": "docs",
+          "section": "docs",
+          "hidden": true
+        },
+        {
+          "type": "test",
+          "section": "test",
+          "hidden": true
+        },
+        {
+          "type": "chore",
+          "section": "chore",
+          "hidden": true
+        },
+        {
+          "type": "ci",
+          "section": "ci",
+          "hidden": true
+        },
+        {
+          "type": "build",
+          "section": "build",
+          "hidden": true
+        },
+        {
+          "type": "style",
+          "section": "style",
+          "hidden": true
+        },
+        {
+          "type": "refactor",
+          "section": "refactor",
+          "hidden": true
+        }
+      ]
     }
   }
 }

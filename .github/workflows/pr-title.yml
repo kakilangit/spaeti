@@ -18,7 +18,7 @@ jobs:
         with:
           requireScope: true
           # Conventional Commit types; `feat` is a minor release, `fix`,
-          # `perf` and `security` a patch, the rest release nothing.
+          # `perf`, `security` and `revert` a patch, the rest release nothing.
           types: |
             feat
             fix
