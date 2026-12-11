@@ -9,6 +9,21 @@ name: Rust Release (reusable)
 on:
   workflow_call:
     inputs:
+      runner:
+        description: JSON array of runner labels, e.g. ["ubuntu-latest"] or ["self-hosted","ci-arm64"]
+        type: string
+        required: false
+        default: '["ubuntu-latest"]'
+      use-cache:
+        description: Enable the GitHub Actions cache — false on self-hosted runners (they keep cargo home/target)
+        type: boolean
+        required: false
+        default: true
+      timeout-minutes:
+        description: Per-job timeout
+        type: number
+        required: false
+        default: 30
       toolchain:
         description: The repo's pinned rust toolchain (e.g. "1.100")
         type: string
@@ -59,7 +74,8 @@ on:
 jobs:
   check-version:
     name: Check Version Consistency
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     outputs:
@@ -93,7 +109,8 @@ jobs:
 
   check-release:
     name: Check if GitHub Release Exists
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     needs: check-version
@@ -123,7 +140,8 @@ jobs:
 
   test:
     name: Test Before Release
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     needs: check-version
@@ -135,6 +153,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           toolchain: ${{ inputs.toolchain }}
+          cache: ${{ inputs.use-cache }}
           components: rustfmt,clippy
 
       - name: Install the pinned nightly rustfmt
@@ -184,7 +203,8 @@ jobs:
 
   publish:
     name: Publish to crates.io
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     needs: [check-version, check-release, test]
     if: needs.check-release.outputs.release-exists == 'false'
     # id-token: write is what crates.io Trusted Publishing exchanges for a
@@ -202,12 +222,14 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           toolchain: ${{ inputs.toolchain }}
+          cache: ${{ inputs.use-cache }}
 
       - name: Exchange OIDC token for a crates.io publish token
         id: auth
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
       - name: Cache dependencies
+        if: inputs.use-cache
         uses: actions/cache@v6
         with:
           path: |
@@ -242,7 +264,8 @@ jobs:
 
   npm:
     name: Publish ${{ inputs.npm-package }} to npm
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     needs: [check-version, test, publish]
     if: inputs.npm-package != ''
     steps:
@@ -253,6 +276,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           toolchain: ${{ inputs.toolchain }}
+          cache: ${{ inputs.use-cache }}
 
       - name: Check and publish to npm
         env:
@@ -279,7 +303,8 @@ jobs:
 
   create-release:
     name: Create GitHub Release
-    runs-on: ubuntu-latest
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     needs: [check-version, check-release, test, publish]
     if: |
       always() &&
