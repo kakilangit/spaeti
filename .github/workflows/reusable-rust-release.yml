@@ -5,7 +5,7 @@ name: Rust Release (reusable)
 # spaeti's own pushes. The caller grants `contents: write` (the GitHub
 # Release and its assets) and `id-token: write` (crates.io Trusted
 # Publishing), and passes `secrets: inherit` so the caller's release token
-# and npm token reach the jobs that need them.
+# reaches the job that needs it.
 #
 # Two shapes share this workflow. A crate repo passes `packages` (or its own
 # `publish-command`) and, for a wasm crate, `npm-package`: spaeti keeps the
@@ -183,8 +183,7 @@ jobs:
       - name: Check if GitHub release exists
         id: check-release
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-          RELEASE_REPOSITORY: ${{ inputs.release-repository || github.repository }}
+          GITHUB_TOKEN: ${{ secrets.release-token || github.token }}
         shell: bash
         run: |
           TAG_NAME="v${{ needs.check-version.outputs.version }}"
@@ -544,16 +543,19 @@ jobs:
     name: "${{ matrix.artifact.name }}"
     runs-on: ${{ matrix.artifact.labels }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    needs: [check-version, gate, create-release]
-    # The release job ran (created the release) or was skipped (it already
-    # existed): either way there is a release to attach to. A failed gate or
-    # a failed release job means there is nothing to attach to, so skip.
+    needs: [check-version, check-release, gate, publish, npm, create-release]
+    # There is a release to attach to only two ways: create-release made it,
+    # or check-release saw it already there. Every other path — a failed
+    # check-release, a failed gate, a failed publish — skips this job, so no
+    # multi-platform build runs for a release that cannot happen.
     if: |
       always() &&
       inputs.artifacts != '' &&
-      needs.check-version.result == 'success' &&
+      needs.check-release.result == 'success' &&
       needs.gate.result == 'success' &&
-      (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
+      (needs.check-release.outputs.release-exists == 'true' || needs.create-release.result == 'success') &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
+      (needs.npm.result == 'success' || needs.npm.result == 'skipped')
     # One job per entry, each on its own runner: the packages are built where
     # they run, and the files are attached from the job that built them —
     # nothing is stored as a workflow artifact.
