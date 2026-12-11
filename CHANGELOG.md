@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.0](https://github.com/kakilangit/spaeti/compare/v0.12.0...v0.13.0) (2026-12-11)
+
+
+### Features
+
+* **images:** container image builds for main pushes and version tags ([#43](https://github.com/kakilangit/spaeti/issues/43)) ([cf05e90](https://github.com/kakilangit/spaeti/commit/cf05e9096eda4ba63b9461135c383ab9c0af629519e54dcb40c631089425af3a))
+
 ## [0.12.0](https://github.com/kakilangit/spaeti/compare/v0.11.0...v0.12.0) (2026-12-11)
 
 
