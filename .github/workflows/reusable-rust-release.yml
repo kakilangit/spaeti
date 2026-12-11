@@ -287,7 +287,9 @@ jobs:
     name: Publish ${{ inputs.npm-package }} to npm
     runs-on: ${{ fromJSON(inputs.runner) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    needs: [check-version, test, publish]
+    # Depends on the tests, not on crates.io: the npm package is a separate
+    # artifact, and a rejected crates.io publish must not strand it.
+    needs: [check-version, test]
     if: inputs.npm-package != ''
     steps:
       - name: Checkout code
@@ -327,7 +329,7 @@ jobs:
     name: Create GitHub Release
     runs-on: ${{ fromJSON(inputs.runner) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    needs: [check-version, check-release, test, publish]
+    needs: [check-version, check-release, test, publish, npm]
     if: |
       always() &&
       needs.check-release.outputs.release-exists == 'false' &&
