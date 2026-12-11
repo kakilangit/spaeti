@@ -1,3 +1,4 @@
+# REUSABLE — called by consumer repositories on their version tags.
 name: Rust Release (reusable)
 
 # Called by consumer repositories on a version tag push; never runs on

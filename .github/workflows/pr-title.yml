@@ -1,3 +1,4 @@
+# SPAETI'S OWN — enforces conventional titles on spaeti pull requests.
 # Enforces Conventional Commit titles on spaeti's own pull requests —
 # release-please builds the changelog and version bumps from them.
 name: PR title
