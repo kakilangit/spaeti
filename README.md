@@ -205,7 +205,7 @@ version (a workspace-only manifest with no root version fails the check):
 ```yaml
 jobs:
   release:
-    uses: kakilangit/spaeti/.github/workflows/reusable-rust-release.yml@v0.9.0
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-release.yml@v0.10.0
     with:
       runner: '["self-hosted", "ci-amd64"]'
       toolchain: "1.100"
