@@ -31,3 +31,40 @@ jobs:
           {"name": "entry two", "run": "echo \"entry two: $GITHUB_EVENT_NAME\""},
           {"name": "toolchain components", "run": "cargo clippy --version"}
         ]
+
+  # The images plumbing, end to end on a throwaway image: two entries build
+  # a one-file scratch image (different payloads, so two distinct digests)
+  # and push by digest to this repository's own ghcr namespace, spaeti
+  # merges them into one manifest per the metadata spec, and the inspect
+  # proves the manifest exists. This is the harness that catches a broken
+  # digest convention, a wrong artifact path or a bad merge glob before a
+  # consumer's tag does. The image name is repo-linked (ghcr.io/<owner>/<repo>/...)
+  # because github.token writes only there; its tags are per-branch and
+  # mutable, so every run overwrites the last.
+  images-plumbing:
+    # A fork pull request carries a read-only token: nothing to push with.
+    # Same-repo pull requests and pushes self-test with write.
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
+    name: Reusable images, digests and merge
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/reusable-rust-images.yml
+    with:
+      runner: '["ubuntu-latest"]'
+      use-cache: false
+      timeout-minutes: 15
+      tags: |
+        type=ref,event=branch
+        type=sha,format=short
+      # The gate path: one cheap entry, so the ordering gate -> builds ->
+      # merge is exercised, not just the happy path without a gate.
+      gate: |
+        [
+          {"name": "gate ran before the builds", "run": "echo gate ran"}
+        ]
+      images: |
+        [
+          {"name": "test (one)", "labels": ["ubuntu-latest"], "image": "ghcr.io/${{ github.repository }}/self-test-images", "run": "mkdir -p digests ctx && echo payload-one-$GITHUB_RUN_ID > ctx/payload && echo FROM scratch > ctx/Dockerfile && echo 'COPY payload /payload' >> ctx/Dockerfile && docker buildx create --use > /dev/null && docker login ghcr.io --username $GITHUB_ACTOR --password-stdin <<< $GITHUB_TOKEN && docker buildx build --platform linux/amd64 --file ctx/Dockerfile --output type=image,name=ghcr.io/$GITHUB_REPOSITORY/self-test-images,push-by-digest=true,name-canonical=true,push=true --metadata-file meta.json ctx && digest=$(jq -r --arg k containerimage.digest '.[$k]' meta.json) && touch digests/${digest#sha256:}"},
+          {"name": "test (two)", "labels": ["ubuntu-latest"], "image": "ghcr.io/${{ github.repository }}/self-test-images", "run": "mkdir -p digests ctx && echo payload-two-$GITHUB_RUN_ID > ctx/payload && echo FROM scratch > ctx/Dockerfile && echo 'COPY payload /payload' >> ctx/Dockerfile && docker buildx create --use > /dev/null && docker login ghcr.io --username $GITHUB_ACTOR --password-stdin <<< $GITHUB_TOKEN && docker buildx build --platform linux/amd64 --file ctx/Dockerfile --output type=image,name=ghcr.io/$GITHUB_REPOSITORY/self-test-images,push-by-digest=true,name-canonical=true,push=true --metadata-file meta.json ctx && digest=$(jq -r --arg k containerimage.digest '.[$k]' meta.json) && touch digests/${digest#sha256:}"}
+        ]

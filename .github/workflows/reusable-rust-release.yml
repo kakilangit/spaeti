@@ -703,18 +703,22 @@ jobs:
     name: "${{ matrix.image-entry.name }}"
     runs-on: ${{ matrix.image-entry.labels }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    needs: [check-version, check-release, gate]
-    # No build starts for a release that cannot happen. Whether the release
-    # already exists matters only to the merge; a build pushes by digest,
-    # tagged by nobody.
+    needs: [check-version, check-release, gate, plan-images]
+    # No build starts for a release that cannot happen, and a malformed
+    # input fails in plan-images before anything is built or pushed.
+    # Whether the release already exists matters only to the merge; a
+    # build pushes by digest, tagged by nobody.
     if: |
       always() &&
-      inputs.images != '' &&
       needs.check-version.result == 'success' &&
       needs.check-release.result == 'success' &&
-      needs.gate.result == 'success'
+      needs.gate.result == 'success' &&
+      needs.plan-images.result == 'success'
+    # packages: write is what the entry's push-by-digest needs; the caller
+    # caps it by what it granted on the calling job.
     permissions:
       contents: read
+      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -734,6 +738,7 @@ jobs:
       - name: Collect the pushed digests
         env:
           IMAGE: ${{ matrix.image-entry.image }}
+          ENTRY_NAME: ${{ matrix.image-entry.name }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/digests"
@@ -761,8 +766,9 @@ jobs:
           # names, not the image names, keep the artifacts apart.
           printf '%s\n' "$IMAGE" > "$RUNNER_TEMP/digests/image.txt"
           # Artifact names admit letters, digits, dashes and underscores
-          # only: the entry name — unique per matrix — becomes one.
-          SLUG=$(printf '%s' "${{ matrix.image-entry.name }}" | tr -c 'a-zA-Z0-9' '-' | sed 's/-\{2,\}/-/g; s/^-//; s/-$//')
+          # only: the entry name — unique per matrix, checked in
+          # plan-images — becomes one.
+          SLUG=$(printf '%s' "$ENTRY_NAME" | tr -c 'a-zA-Z0-9' '-' | sed 's/-\{2,\}/-/g; s/^-//; s/-$//')
           echo "slug=$SLUG" >> "$GITHUB_ENV"
 
       - name: Upload the digests for the merge
@@ -831,10 +837,12 @@ jobs:
         shell: bash
         working-directory: ${{ runner.temp }}
         run: |
-          # Every entry whose marker names this image contributes its
-          # digests; sort -u drops the duplicate a retried entry pushed.
+          # Every artifact directory whose marker names this image
+          # contributes its digests (download-artifact nests each artifact
+          # under digests/<artifact-name>/); sort -u drops the duplicate a
+          # retried entry pushed.
           ARGS=()
-          for d in digests-*/; do
+          for d in digests/digests-*/; do
             [ "$(cat "$d/image.txt")" = "$IMAGE" ] || continue
             for f in "$d"/*; do
               base=$(basename "$f")
