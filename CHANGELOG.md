@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.2](https://github.com/kakilangit/spaeti/compare/v0.5.1...v0.5.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **release:** ask the registry before asking for credentials ([#20](https://github.com/kakilangit/spaeti/issues/20)) ([3225e5a](https://github.com/kakilangit/spaeti/commit/3225e5ad91d96141d2e10833dbcb16388c1db647ecb909e11b16efede99b6de6))
+
 ## [0.5.1](https://github.com/kakilangit/spaeti/compare/v0.5.0...v0.5.1) (2026-12-11)
 
 
