@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.1](https://github.com/kakilangit/spaeti/compare/v0.13.0...v0.13.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **images:** hand the run's token to the build entries as GITHUB_TOKEN ([#45](https://github.com/kakilangit/spaeti/issues/45)) ([760556e](https://github.com/kakilangit/spaeti/commit/760556e475f83b45464094c7b2e8cd259c02174b84982fe2c4f1f01903cc78a7))
+
 ## [0.13.0](https://github.com/kakilangit/spaeti/compare/v0.12.0...v0.13.0) (2026-12-11)
 
 
