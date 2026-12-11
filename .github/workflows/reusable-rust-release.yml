@@ -55,6 +55,14 @@ on:
         type: string
         required: false
         default: ""
+      npm-auth:
+        description: >-
+          "oidc" (default) uses npm Trusted Publishing — no token, provenance
+          generated automatically, requires id-token: write and npm CLI >=
+          11.5.1; "token" writes NPM_TOKEN to .npmrc (legacy accounts).
+        type: string
+        required: false
+        default: oidc
       npm-crate-path:
         description: Directory of the wasm crate, when npm-package is set
         type: string
@@ -330,9 +338,20 @@ jobs:
     # artifact, and a rejected crates.io publish must not strand it.
     needs: [check-version, test]
     if: inputs.npm-package != ''
+    # id-token: write is what npm Trusted Publishing exchanges for a
+    # short-lived publish credential — no long-lived token in the repository.
+    permissions:
+      id-token: write
+      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+
+      # Node 24 ships npm 11.6, past the 11.5.1 floor Trusted Publishing needs.
+      - name: Set up Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: "24"
 
       - name: Set up Rust
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
@@ -360,7 +379,14 @@ jobs:
           # The npm package takes the caller's chosen name, whatever the
           # crate's own package.json says.
           sed -i "s/\"name\": \"[^\"]*\"/\"name\": \"$NPM_PACKAGE\"/" package.json
-          echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > .npmrc
+          if [ "${{ inputs.npm-auth }}" = "token" ]; then
+            # Legacy path: a token with publish rights in .npmrc.
+            echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > .npmrc
+          else
+            # Trusted Publishing: the npm CLI detects the OIDC environment and
+            # exchanges it itself; provenance is generated automatically.
+            echo "Trusted Publishing (OIDC): no .npmrc written"
+          fi
           npm publish --access public
           echo "Published $NPM_PACKAGE@$VERSION to npm"
 
