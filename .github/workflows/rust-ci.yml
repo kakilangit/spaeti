@@ -1,0 +1,63 @@
+name: Rust CI (reusable)
+
+# Called by consumer repositories; never runs on spaeti's own pushes.
+# The caller's repository owns the Makefile — every step below runs through
+# it (house rule: Make is the single entry point).
+
+on:
+  workflow_call:
+    inputs:
+      toolchain:
+        description: The repo's pinned rust toolchain (e.g. "1.100"); clippy and test run through it
+        type: string
+        required: true
+      rustfmt-nightly:
+        description: Pinned nightly with rustfmt for `make fmt-check` (e.g. "nightly-2026-12-04"); empty = not needed
+        type: string
+        required: false
+        default: ""
+
+jobs:
+  ci:
+    name: make ci
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: ${{ inputs.toolchain }}
+          components: rustfmt,clippy
+
+      # The build stays on the toolchain above; only the formatter needs the
+      # pinned nightly, when the repo's Makefile names one.
+      - name: Install the pinned nightly rustfmt
+        if: inputs.rustfmt-nightly != ''
+        run: rustup toolchain install "${{ inputs.rustfmt-nightly }}" --profile minimal --component rustfmt
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
+        with:
+          tool: cargo-deny
+
+      - name: Supply-chain audit
+        run: make audit
+
+      - name: Check formatting
+        run: make fmt-check
+
+      - name: Run clippy
+        run: make clippy
+
+      - name: Run tests
+        run: make test
+
+      - name: Run doc tests
+        run: make test-doc
+
+      - name: Run examples
+        run: make examples
