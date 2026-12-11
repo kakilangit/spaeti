@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.6.0](https://github.com/kakilangit/spaeti/compare/v0.5.2...v0.6.0) (2026-12-11)
+
+
+### Features
+
+* **release:** npm publish via Trusted Publishing (OIDC), token path kept as an option ([#22](https://github.com/kakilangit/spaeti/issues/22)) ([1f56884](https://github.com/kakilangit/spaeti/commit/1f56884b6c6e51143102f4575e899e7450a2653dbd33e2b10f1050469aaef316))
+
 ## [0.5.2](https://github.com/kakilangit/spaeti/compare/v0.5.1...v0.5.2) (2026-12-11)
 
 
