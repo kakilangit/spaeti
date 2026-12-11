@@ -1,0 +1,49 @@
+# Keeps one release pull request open: the next version and CHANGELOG.md,
+# worked out from the titles of what was merged. Merging it tags vX.Y.Z and
+# creates the GitHub release; per the crabular project's config a v* tag is
+# the deploy, so that merge needs the owner's yes.
+#
+# RELEASE_TOKEN (a fine-grained token with contents, pull-requests and issues
+# write on this repository only) is what makes CI run on the release pull
+# request. Without it the fallback token still opens the pull request, if
+# "Allow GitHub Actions to create and approve pull requests" is on.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    steps:
+      - id: release
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
+        with:
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+
+  # Consumers pin the reusable workflows to a moving major tag (@v1), so
+  # every release re-points it at the released commit.
+  major-tag:
+    name: Update the major tag (v1)
+    runs-on: ubuntu-latest
+    needs: release-please
+    if: needs.release-please.outputs.release_created == 'true'
+    permissions:
+      contents: write
+    steps:
+      - name: Update the major tag
+        env:
+          MAJOR: ${{ needs.release-please.outputs.major }}
+          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          git tag -f "v${MAJOR}" "${TAG_NAME}"
+          git push -f origin "v${MAJOR}"
+          echo "v${MAJOR} now points at ${TAG_NAME}"
