@@ -12,7 +12,9 @@ The neighborhood Spätkauf for your codebase. Grab a reusable workflow, a Rust c
 ## Reusable workflows
 
 Both are `workflow_call`-only: they run when a consumer's workflow calls them,
-never on spaeti's own pushes.
+never on spaeti's own pushes. Versions are managed by release-please: merging
+the release pull request tags `vX.Y.Z` and re-points the moving major tag
+(`v1`) — pin consumers to `@v1`.
 
 ### `.github/workflows/rust-ci.yml`
 
@@ -23,7 +25,7 @@ Runs the house Rust gate on the caller's repository: `make audit`,
 ```yaml
 jobs:
   ci:
-    uses: kakilangit/spaeti/.github/workflows/rust-ci.yml@main
+    uses: kakilangit/spaeti/.github/workflows/rust-ci.yml@v1
     with:
       toolchain: "1.100"                  # the repo's pinned rust toolchain
       rustfmt-nightly: "nightly-2026-12-04" # only if make fmt-check needs a pinned nightly
@@ -40,7 +42,7 @@ GitHub Release.
 ```yaml
 jobs:
   release:
-    uses: kakilangit/spaeti/.github/workflows/rust-release.yml@main
+    uses: kakilangit/spaeti/.github/workflows/rust-release.yml@v1
     with:
       toolchain: "1.100"
       packages: "crate-a crate-b"          # space-separated, in publish order; empty = root crate
