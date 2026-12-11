@@ -28,22 +28,32 @@ jobs:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
 
-  # Consumers pin the reusable workflows to a moving major tag (@v1), so
-  # every release re-points it at the released commit.
+  # Consumers pin the reusable workflows to a moving major tag (@v0 / @v1),
+  # so every push to main re-points it at the highest released version.
+  # Driven from the repo's tags directly: the release-please outputs proved
+  # unreliable for the manifest-config shape (2026-12-10).
   major-tag:
-    name: Update the major tag (v1)
+    name: Update the moving major tag
     runs-on: ubuntu-latest
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    if: always() && needs.release-please.result == 'success'
     permissions:
       contents: write
     steps:
-      - name: Update the major tag
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Re-point the moving major tag at the latest release
         env:
-          MAJOR: ${{ needs.release-please.outputs.major }}
-          TAG_NAME: ${{ needs.release-please.outputs.tag_name }}
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          git tag -f "v${MAJOR}" "${TAG_NAME}"
+          git fetch origin --tags --force
+          LATEST=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -1)
+          if [ -z "$LATEST" ]; then
+            echo "no release tags yet; nothing to re-point"
+            exit 0
+          fi
+          MAJOR="${LATEST#v}"; MAJOR="${MAJOR%%.*}"
+          git tag -f "v${MAJOR}" "$LATEST"
           git push -f origin "v${MAJOR}"
-          echo "v${MAJOR} now points at ${TAG_NAME}"
+          echo "v${MAJOR} now points at $LATEST"
