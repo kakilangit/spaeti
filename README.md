@@ -195,8 +195,11 @@ jobs:
 
 **App release** — no crates, no npm: `artifacts` builds the packages, one job
 per entry on its own runner, and attaches the files to the release. The
-repository's own tag checks are a gate entry; signing and its secrets stay in
-the entry's `run`. Set `release-repository` (with the `release-token` secret)
+repository's own tag checks are a gate entry; signing happens in the entry's
+`run`, with the signing secrets (`MACOS_CERTIFICATE`,
+`MACOS_CERTIFICATE_PASSWORD`) in its environment when the caller passes them
+with `secrets: inherit`. Set `release-repository` (with the `release-token`
+secret)
 when the source is private and the releases are public — push the tag to the
 target repository too, or the release is created at its default branch's HEAD
 instead of the built commit. The root `Cargo.toml` must carry the released
@@ -205,7 +208,7 @@ version (a workspace-only manifest with no root version fails the check):
 ```yaml
 jobs:
   release:
-    uses: kakilangit/spaeti/.github/workflows/reusable-rust-release.yml@v0.10.0
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-release.yml@v0.11.0
     with:
       runner: '["self-hosted", "ci-amd64"]'
       toolchain: "1.100"

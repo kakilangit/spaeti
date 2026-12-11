@@ -124,6 +124,14 @@ on:
           Token with Contents write on release-repository, when the release
           lands outside the calling repository. Empty = github.token.
         required: false
+      MACOS_CERTIFICATE:
+        description: >-
+          macOS signing certificate (PKCS#12), for an artifact entry that
+          signs; empty when the caller passes none.
+        required: false
+      MACOS_CERTIFICATE_PASSWORD:
+        description: Password for MACOS_CERTIFICATE; empty when no certificate is passed.
+        required: false
 
 env:
   # Every job that touches the release answers the same two questions: where
@@ -586,6 +594,10 @@ jobs:
       - name: ${{ matrix.artifact.name }}
         env:
           VERSION: ${{ needs.check-version.outputs.version }}
+          # The workspace's signing secrets, when the caller passes them with
+          # `secrets: inherit`; empty for a repo whose artifacts sign nothing.
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
         shell: bash
         run: ${{ matrix.artifact.run }}
 
