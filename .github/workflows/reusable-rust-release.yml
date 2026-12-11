@@ -16,6 +16,19 @@ name: Rust Release (reusable)
 # needs stay caller-side, inside the entry's `run`. A repo that ships both
 # (a crate and its packaged binary) may pass both.
 #
+# A repo that ships container images passes `images` instead of `artifacts`:
+# a JSON array of build entries, one job each on its own runner. The entry's
+# `run` builds and pushes its platform images BY DIGEST (its own buildx and
+# registry login, caller-side) and leaves one empty file per pushed image in
+# `digests/` of the checkout, named with the bare digest hex. spaeti collects
+# those into artifacts and, after every entry succeeds, merges one manifest
+# list per unique `image` and tags it with the released version — the merge
+# runs on the first entry's runner labels. Registry credentials stay
+# caller-side for the builds; the merge logs in with the caller's
+# `github.token` against ghcr.io, which is the only registry this shape
+# knows. The GitHub Release keeps release-please's notes: the images are the
+# release, nothing is attached to it.
+#
 # The pre-release gate is the repository's own, as in the CI workflow: `gate`
 # is required, one job per entry — a tag check the repository owns (its
 # version, its changelog, its branch rules) is a gate entry, not spaeti
@@ -63,6 +76,19 @@ on:
           [{"name":"macOS (universal)","labels":["self-hosted","flatwhite"],
           "run":"make dmg UNIVERSAL=1","files":"dist/*.dmg"}]. Empty = no
           artifact jobs (a crate-only release).
+        type: string
+        required: false
+        default: ""
+      images:
+        description: >-
+          JSON array of container build entries, one job each:
+          [{"name":"web (amd64)","labels":["self-hosted","ci-amd64"],
+          "image":"ghcr.io/example/web","run":"make image-web"}]. The run
+          pushes its platform images by digest and leaves one empty file per
+          pushed image in digests/ of the checkout, named with the bare
+          digest hex; the registry login is inside the run. spaeti merges one
+          manifest list per unique image, tagged with the released version.
+          Empty = no container jobs.
         type: string
         required: false
         default: ""
@@ -629,3 +655,178 @@ jobs:
           # --clobber replaces a file a failed earlier attempt left behind.
           gh release upload "${{ github.ref_name }}" ${{ matrix.artifact.files }} \
             --repo "$RELEASE_REPOSITORY" --clobber
+
+  plan-images:
+    name: Plan the image merges
+    # Pure input parsing, before anything builds: which unique images are
+    # being shipped, and each one's merge runner — the first entry's labels.
+    # A malformed `images` input fails here, cheap, instead of inside a
+    # build job.
+    if: inputs.images != ''
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    permissions:
+      contents: read
+    outputs:
+      targets: ${{ steps.plan.outputs.targets }}
+    steps:
+      - id: plan
+        env:
+          IMAGES: ${{ inputs.images }}
+        shell: bash
+        run: |
+          # unique_by keeps the first occurrence (jq's sort is stable), so
+          # every target carries the first entry's labels.
+          TARGETS=$(jq -c 'unique_by(.image) | map({image: .image, labels: .labels})' <<<"$IMAGES")
+          echo "targets=$TARGETS" >> "$GITHUB_OUTPUT"
+          echo "Merge targets: $TARGETS"
+
+  images:
+    name: "${{ matrix.image-entry.name }}"
+    runs-on: ${{ matrix.image-entry.labels }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    needs: [check-version, check-release, gate]
+    # No build starts for a release that cannot happen. Whether the release
+    # already exists matters only to the merge; a build pushes by digest,
+    # tagged by nobody.
+    if: |
+      always() &&
+      inputs.images != '' &&
+      needs.check-version.result == 'success' &&
+      needs.check-release.result == 'success' &&
+      needs.gate.result == 'success'
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        image-entry: ${{ fromJSON(inputs.images || '[]') }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # No rust toolchain here, unlike the artifact builds: the build
+      # happens inside the entry's docker build, and the run brings whatever
+      # else it needs. What spaeti adds is the digest collection, not a
+      # compiler.
+      - name: ${{ matrix.image-entry.name }}
+        shell: bash
+        run: ${{ matrix.image-entry.run }}
+
+      - name: Collect the pushed digests
+        env:
+          IMAGE: ${{ matrix.image-entry.image }}
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/digests"
+          # The convention the input documents: one empty file per pushed
+          # image, named with the bare digest hex. A run that pushed nothing
+          # has no digests/ or an empty one — fail loudly here instead of
+          # merging a manifest from nothing.
+          if [ ! -d digests ] || [ -z "$(ls -A digests 2>/dev/null)" ]; then
+            echo "no digests/ found: the run pushed nothing (or wrote nowhere)"
+            exit 1
+          fi
+          cp digests/* "$RUNNER_TEMP/digests/"
+          # The merge groups by this marker, not by artifact-name matching:
+          # two entries may build one image (one per platform), so the entry
+          # names, not the image names, keep the artifacts apart.
+          printf '%s\n' "$IMAGE" > "$RUNNER_TEMP/digests/image.txt"
+          # Artifact names admit letters, digits, dashes and underscores
+          # only: the entry name — unique per matrix — becomes one.
+          SLUG=$(printf '%s' "${{ matrix.image-entry.name }}" | tr -c 'a-zA-Z0-9' '-' | sed 's/-\{2,\}/-/g; s/^-//; s/-$//')
+          echo "slug=$SLUG" >> "$GITHUB_ENV"
+
+      - name: Upload the digests for the merge
+        uses: actions/upload-artifact@v7
+        with:
+          name: digests-${{ env.slug }}
+          path: ${{ runner.temp }}/digests/*
+          if-no-files-found: error
+          retention-days: 1
+
+  merge-images:
+    name: "Merge ${{ matrix.target.image }}"
+    runs-on: ${{ matrix.target.labels }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    needs: [check-version, check-release, gate, publish, npm, create-release, plan-images, images]
+    # The merge is the publish: one manifest list per image, tagged with the
+    # released version, visible to every puller at once. It waits for the
+    # same things the artifact attach does — a release that can happen —
+    # plus every build entry done. A skipped create-release (the release
+    # existed already, release-please made it) is not a failed one.
+    if: |
+      always() &&
+      inputs.images != '' &&
+      needs.check-release.result == 'success' &&
+      needs.gate.result == 'success' &&
+      needs.plan-images.result == 'success' &&
+      needs.images.result == 'success' &&
+      (needs.check-release.outputs.release-exists == 'true' || needs.create-release.result == 'success') &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
+      (needs.npm.result == 'success' || needs.npm.result == 'skipped')
+    # packages: write is what pushes the manifest list; the caller must
+    # grant it on the calling job — a reusable workflow can narrow, never
+    # widen, what the caller was given.
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.plan-images.outputs.targets || '[]') }}
+    steps:
+      - name: Download the collected digests
+        uses: actions/download-artifact@v8
+        with:
+          path: ${{ runner.temp }}/digests
+          pattern: digests-*
+          # No merge-multiple: each artifact lands in its own directory and
+          # carries its image in image.txt.
+
+      - name: Log in to the registry
+        env:
+          IMAGE: ${{ matrix.target.image }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ github.token }}
+        shell: bash
+        run: |
+          # An image's first path component is its registry (ghcr.io/...).
+          # The caller's github.token works there once the calling job
+          # granted packages: write; no inherited secret involved.
+          echo "$REGISTRY_PASSWORD" | docker login "${IMAGE%%/*}" --username "$REGISTRY_USER" --password-stdin
+
+      - name: Merge the manifest list
+        env:
+          IMAGE: ${{ matrix.target.image }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        shell: bash
+        working-directory: ${{ runner.temp }}
+        run: |
+          # Every entry whose marker names this image contributes its
+          # digests; sort -u drops the duplicate a retried entry pushed.
+          ARGS=()
+          for d in digests-*/; do
+            [ "$(cat "$d/image.txt")" = "$IMAGE" ] || continue
+            for f in "$d"/*; do
+              base=$(basename "$f")
+              [ "$base" = "image.txt" ] || ARGS+=("$IMAGE@sha256:$base")
+            done
+          done
+          if [ ${#ARGS[@]} -eq 0 ]; then
+            echo "no collected digest names $IMAGE"
+            exit 1
+          fi
+          # Word splitting is safe here: an image name and a digest carry no
+          # whitespace, and sort -u drops the duplicate a retried entry
+          # pushed.
+          ARGS=($(printf '%s\n' "${ARGS[@]}" | sort -u))
+          echo "Merging ${#ARGS[@]} digest(s) into $IMAGE:$VERSION"
+          docker buildx imagetools create -t "$IMAGE:$VERSION" "${ARGS[@]}"
+
+      - name: Inspect the merged manifest
+        env:
+          IMAGE: ${{ matrix.target.image }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        shell: bash
+        run: docker buildx imagetools inspect "$IMAGE:$VERSION"
