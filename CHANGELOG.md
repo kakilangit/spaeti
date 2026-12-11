@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.2.0](https://github.com/kakilangit/spaeti/compare/v0.1.0...v0.2.0) (2026-12-11)
+
+
+### Features
+
+* **workflows:** explicit CI steps, caller-chosen feature sets, fix the major-tag push ([#9](https://github.com/kakilangit/spaeti/issues/9)) ([d6f3593](https://github.com/kakilangit/spaeti/commit/d6f35937575567dfd4aed6b6b5c0f4fb5d86975a76d428c7b21fa6bd6dbdab84))
+
+
+### Bug Fixes
+
+* **release:** derive the moving major tag from release tags ([#6](https://github.com/kakilangit/spaeti/issues/6)) ([5db081c](https://github.com/kakilangit/spaeti/commit/5db081c901187c2fb7d462366c0603e28c5406270899af1ed549433e9b11ceec))
+
 ## 0.1.0 (2026-12-11)
 
 
