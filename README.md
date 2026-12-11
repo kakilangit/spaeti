@@ -19,46 +19,41 @@ the release pull request tags `vX.Y.Z`. Consumers pin the exact tag
 
 ### `.github/workflows/reusable-rust-ci.yml`
 
-Runs the house Rust gate as six explicit jobs — `cargo fmt --check`,
-`cargo deny check`, `cargo clippy`, `cargo test` (one run per configured
-feature set), `cargo test --doc`, and the examples. Every command is visible
-in the Actions UI; nothing hides behind a Makefile target, and nothing ever
-uses `--all-features` (crates with mutually exclusive features would break).
+spaeti hosts the plumbing; the repository owns the checks. There is no house
+gate to inherit: `gate` is required, and each of its entries becomes one job,
+named after the entry, on every platform in `runners`. An entry is
+`{"name": ..., "run": ...}`, plus an optional `"directory"` (relative to the
+repository root) for a workspace in a subdirectory.
 
-That is the default, and it is one of two shapes. A repository whose gate the
-house jobs cannot spell — a second feature set that needs `-p`, an example per
-feature combination, a `make ci` that already is the gate — passes its own
-commands as data instead. Same file, same plumbing, no new input: see
-[A gate is data](#a-gate-is-data) below.
-
-Feature selection is the caller's:
+What the entry job gives you, so the repository does not repeat it: the
+checkout, the pinned `toolchain` with the `clippy` and `rustfmt` components,
+the `rustfmt-nightly` install, the cache switch, the fork guard
+(`trusted-only`), the timeout and the runner matrix — all `shell: bash`, so one
+command line works on Linux, macOS, Windows and your own boxes.
 
 | Input | Meaning |
 |---|---|
+| `gate` | **Required.** JSON array of the repository's own gate steps, one job each: `[{"name": "make ci", "run": "make fetch && make ci"}]` |
 | `runners` | JSON array of platforms: `[{"name":"ubuntu","labels":["ubuntu-latest"]},{"name":"macos","labels":["macos-latest"]}]` — one matrix entry each |
-| `crate-kind` | `binary` commits Cargo.lock and builds `--locked`; `library` (default) ignores the lockfile and never passes it |
 | `use-cache` | `true` on GitHub-hosted runners; `false` on self-hosted (they keep cargo home and target) |
 | `trusted-only` | `true` on self-hosted runners: skip pull requests from forks |
 | `timeout-minutes` | Per-job timeout, so a wedged step fails instead of queueing forever |
-| `clippy-features` | `default`, `none` (`--no-default-features`), or a comma list |
-| `test-feature-sets` | JSON array, one parallel test run per entry; `["default", "none", "serde,json"]` |
-| `examples` | Space-separated example names to run; empty skips the job |
-| `gate` | JSON array of the caller's own gate steps, one job each: `[{"name":"make ci","run":"make fetch && make ci"}]`. Empty (the default) runs the six house jobs above |
+| `toolchain` | The repository's pinned toolchain, e.g. `"1.100"` |
+| `rustfmt-nightly` | Pinned nightly carrying rustfmt, when `rustfmt.toml` has unstable options; empty = the toolchain's own |
 
-### A gate is data
+`--locked`, `--all-features`, feature sets and which examples run are the
+repository's business, expressed in its commands. A repository that pins a
+lockfile writes `--locked` there; one whose features are mutually exclusive
+names its sets there; nothing about either reaches this file.
 
-When the house jobs cannot spell a repository's gate, pass it in `gate`. Each
-entry is one job, named after `name`, run on every platform in `runners`, with
-the same checkout, toolchain, cache, fork guard and timeout the house jobs get.
-An entry is `{"name": ..., "run": ...}`, plus an optional `"directory"`
-(relative to the repository root) for a workspace in a subdirectory.
+### The gate is the repository's
 
 A repository whose gate is its Makefile asks for exactly that:
 
 ```yaml
 jobs:
   ci:
-    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.8.0
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.9.0
     with:
       toolchain: "1.100"
       rustfmt-nightly: "nightly-2026-12-04"
@@ -78,7 +73,6 @@ bytea pass has to be `-p nulid`:
     with:
       toolchain: "1.100"
       rustfmt-nightly: "nightly-2026-12-04"
-      crate-kind: library          # Cargo.lock is ignored here
       gate: |
         [
           {"name": "fmt-check",      "run": "cargo +nightly-2026-12-04 fmt --all --check"},
@@ -102,11 +96,10 @@ Each entry job installs the caller's `toolchain` with the `clippy` and
 without its component. Anything rarer belongs in an entry of the caller's own
 (`{"name": "llvm-tools", "run": "rustup component add llvm-tools"}`).
 
-This repository tests that plumbing on itself, with a placeholder gate in
-`.github/workflows/self-test.yml` — two plain entries and a `cargo clippy
---version` one, which is what caught the missing component on 2026-12-11. The
-house cargo path needs a Rust workspace and is exercised by the first consumer
-instead.
+This repository tests that plumbing on itself: `.github/workflows/self-test.yml`
+calls this file with two plain entries and a `cargo clippy --version` one, which
+is what caught the missing component on 2026-12-11. A caller's own gate needs no
+Rust workspace, so the test costs seconds.
 
 ### Multi-platform
 
@@ -117,7 +110,7 @@ everywhere:
 ```yaml
 jobs:
   ci:
-    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.4.0
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.9.0
     with:
       runners: |
         [
@@ -125,19 +118,15 @@ jobs:
           {"name": "macos",   "labels": ["macos-latest"]},
           {"name": "windows", "labels": ["windows-latest"]}
         ]
-      crate-kind: library     # binary ⇒ Cargo.lock committed, builds --locked
       toolchain: "1.100"
+      gate: |
+        [
+          {"name": "make ci", "run": "make ci"}
+        ]
 ```
 
-`test` multiplies platforms by feature sets — two platforms and two sets is
-four jobs, all visible by name in the UI.
-
-### Binaries and libraries
-
-| `crate-kind` | Cargo.lock | Cargo commands |
-|---|---|---|
-| `binary` | committed by policy | `--locked` on clippy, test, doc and examples; `cargo fetch --locked` before the audit |
-| `library` (default) | ignored (Cargo resolves per build) | never `--locked` |
+Platforms multiply the gate: three platforms and two entries is six jobs, all
+visible by name in the UI.
 
 ### Self-hosted runners
 
@@ -147,7 +136,7 @@ GitHub cache only costs upload/download time there:
 ```yaml
 jobs:
   ci:
-    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.2.0
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.9.0
     with:
       runners: '[{"name":"ci-arm64","labels":["self-hosted","ci-arm64"]}]'
       use-cache: false          # nothing to download, nothing to upload
@@ -162,26 +151,28 @@ the same file.
 ```yaml
 jobs:
   ci:
-    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.1.0
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.9.0
     with:
       toolchain: "1.100"                    # the repo's pinned rust toolchain
       rustfmt-nightly: "nightly-2026-12-04" # when rustfmt.toml has unstable options
-      clippy-features: "default"
-      test-feature-sets: '["default"]'
-      examples: "table"                      # or "" to skip
+      gate: |
+        [
+          {"name": "make ci", "run": "make ci"}
+        ]
 ```
 
 ### `.github/workflows/reusable-rust-release.yml`
 
-The tag-driven release flow: version consistency check, full CI, crates.io
-publish via [Trusted Publishing](https://crates.io/docs/trusted-publishing)
-(OIDC — no long-lived token), optional npm publish for a wasm crate, and the
-GitHub Release.
+The tag-driven release flow: version consistency check, the repository's own
+gate, crates.io publish via
+[Trusted Publishing](https://crates.io/docs/trusted-publishing) (OIDC — no
+long-lived token), optional npm publish for a wasm crate, and the GitHub
+Release.
 
 ```yaml
 jobs:
   release:
-    uses: kakilangit/spaeti/.github/workflows/reusable-rust-release.yml@v0.1.0
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-release.yml@v0.9.0
     with:
       toolchain: "1.100"
       packages: "crate-a crate-b"          # space-separated, in publish order; empty = root crate
@@ -190,8 +181,10 @@ jobs:
       npm-crate-path: ""                   # the wasm crate directory, when publishing to npm
       npm-auth: "oidc"                     # or "token" (legacy NPM_TOKEN)
       npm-environment: "release"           # must match the npm Trusted Publisher config
-      clippy-features: "default"
-      test-feature-sets: '["default"]'
+      gate: |
+        [
+          {"name": "make ci", "run": "make ci"}
+        ]
     secrets: inherit                       # NPM_TOKEN, when publishing to npm
     permissions:
       contents: write                      # the GitHub Release
@@ -203,11 +196,11 @@ the CI workflow:
 
 | Input | Meaning |
 |---|---|
-| `gate` | JSON array of the caller's own pre-release gate steps, one job each, exactly as in the CI workflow. Empty (the default) runs the house gate: deny, fmt, clippy, the tests |
+| `gate` | **Required.** JSON array of the repository's own pre-release gate steps, one job each, exactly as in the CI workflow |
 | `publish-command` | Command that publishes the crates, e.g. `make publish`, when the caller's own target owns the order and the feature set. Empty publishes `packages` one at a time and skips what the registry already has. Either way the registry preflight decides whether an OIDC token is requested, and the token reaches the command as `CARGO_REGISTRY_TOKEN` |
 
-Exactly one of the house gate and `gate` runs; `publish` and `npm` wait for
-whichever it was, so a skipped job never strands a release.
+`publish` and `npm` wait for the gate, so a release is never published past a
+red gate.
 
 npm publishing defaults to **Trusted Publishing** (OIDC): register a Trusted
 Publisher on npmjs.com (repository, workflow filename, environment, and
