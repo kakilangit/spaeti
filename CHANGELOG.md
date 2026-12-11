@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.10.0](https://github.com/kakilangit/spaeti/compare/v0.9.0...v0.10.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **release:** binary-asset releases, Trusted Publishing only ([#36](https://github.com/kakilangit/spaeti/issues/36))
+
+### Features
+
+* **release:** binary-asset releases, Trusted Publishing only ([#36](https://github.com/kakilangit/spaeti/issues/36)) ([53904d3](https://github.com/kakilangit/spaeti/commit/53904d3660ff76c404f796f4de0190250febc5878c971249a4217d02fc08363c))
+
 ## [0.9.0](https://github.com/kakilangit/spaeti/compare/v0.8.1...v0.9.0) (2026-12-11)
 
 
