@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.8.0](https://github.com/kakilangit/spaeti/compare/v0.7.2...v0.8.0) (2026-12-11)
+
+
+### Features
+
+* **workflows:** a gate as data for the reusable CI and release ([#30](https://github.com/kakilangit/spaeti/issues/30)) ([a1768bb](https://github.com/kakilangit/spaeti/commit/a1768bb54d363bc3963e34f98666e5f9034f7bb870098119dfe4345413d9b14a))
+
 ## [0.7.2](https://github.com/kakilangit/spaeti/compare/v0.7.1...v0.7.2) (2026-12-11)
 
 
