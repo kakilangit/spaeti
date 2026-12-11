@@ -42,7 +42,8 @@ on:
           "image":"ghcr.io/example/web","run":"make image-push ..."}]. The
           run pushes its platform images by digest and leaves one empty
           file per pushed image in digests/ of the checkout, named with the
-          bare digest hex; the registry login is inside the run.
+          bare digest hex; the registry login is inside the run, using the
+          $GITHUB_TOKEN the job puts in the environment.
         type: string
         required: true
       tags:
@@ -186,10 +187,15 @@ jobs:
       needs.plan-images.result == 'success' &&
       (needs.gate.result == 'success' || needs.gate.result == 'skipped')
     # packages: write is what the entry's push-by-digest needs; the caller
-    # caps it by what it granted on the calling job.
+    # caps it by what it granted on the calling job. GITHUB_TOKEN is the
+    # caller's token with exactly those permissions: the entry's login is
+    # `docker login ghcr.io --username $GITHUB_ACTOR --password-stdin
+    # <<< $GITHUB_TOKEN`.
     permissions:
       contents: read
       packages: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
     strategy:
       fail-fast: false
       matrix:
