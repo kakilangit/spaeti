@@ -2,21 +2,32 @@
 name: Rust Release (reusable)
 
 # Called by consumer repositories on their version tag push; never runs on
-# spaeti's own pushes. The caller grants `id-token: write` (crates.io
-# Trusted Publishing) and `contents: write` (the GitHub Release), and passes
-# `secrets: inherit` so the npm token reaches the npm job when used.
+# spaeti's own pushes. The caller grants `contents: write` (the GitHub
+# Release and its assets) and `id-token: write` (crates.io Trusted
+# Publishing), and passes `secrets: inherit` so the caller's release token
+# and npm token reach the jobs that need them.
+#
+# Two shapes share this workflow. A crate repo passes `packages` (or its own
+# `publish-command`) and, for a wasm crate, `npm-package`: spaeti keeps the
+# registry preflight, the OIDC token exchange and the publish loop. An app
+# repo passes `artifacts` instead: a JSON array of build entries, one job
+# each on its own runner — build the package, then attach the files to the
+# release with `--clobber`. Signing, keychains and every secret the build
+# needs stay caller-side, inside the entry's `run`. A repo that ships both
+# (a crate and its packaged binary) may pass both.
 #
 # The pre-release gate is the repository's own, as in the CI workflow: `gate`
-# is required, one job per entry. spaeti keeps the parts a release needs and a
-# repository should not copy: the version check, the registry preflight, the
-# OIDC token exchange, the publish loop (or the caller's own publish command)
-# and the npm job.
+# is required, one job per entry — a tag check the repository owns (its
+# version, its changelog, its branch rules) is a gate entry, not spaeti
+# plumbing. The GitHub Release is created before artifacts attach (a release
+# must exist to receive assets); when the release already exists it is kept
+# and only the assets are attached, so a failed artifact job reruns alone.
 
 on:
   workflow_call:
     inputs:
       runner:
-        description: JSON array of runner labels, e.g. ["ubuntu-latest"] or ["self-hosted","ci-arm64"]
+        description: JSON array of runner labels for the shared jobs, e.g. ["self-hosted","ci-amd64"]
         type: string
         required: false
         default: '["ubuntu-latest"]'
@@ -39,8 +50,32 @@ on:
         type: string
         required: false
         default: ""
+      gate:
+        description: >-
+          JSON array of the caller's own pre-release gate steps, one job each,
+          named after the entry: [{"name":"make ci","run":"make fetch && make ci"}].
+          Required: this workflow runs no check of its own.
+        type: string
+        required: true
+      artifacts:
+        description: >-
+          JSON array of build entries for packaged binaries, one job each:
+          [{"name":"macOS (universal)","labels":["self-hosted","flatwhite"],
+          "run":"make dmg UNIVERSAL=1","files":"dist/*.dmg"}]. Empty = no
+          artifact jobs (a crate-only release).
+        type: string
+        required: false
+        default: ""
+      release-repository:
+        description: >-
+          Repository the GitHub Release lands in, owner/name. Empty = the
+          calling repository. Set it when the source is private and the
+          releases are public; pair it with the release-token secret.
+        type: string
+        required: false
+        default: ""
       packages:
-        description: Space-separated crate names to publish, in dependency order; empty = the root crate only
+        description: Space-separated crate names to publish, in dependency order; empty = the root crate only (crate repos only)
         type: string
         required: false
         default: ""
@@ -75,19 +110,12 @@ on:
         type: string
         required: false
         default: wasm
-      gate:
-        description: >-
-          JSON array of the caller's own pre-release gate steps, one job each,
-          named after the entry: [{"name":"make ci","run":"make fetch && make ci"}].
-          Required: this workflow runs no check of its own.
-        type: string
-        required: true
       publish-command:
         description: >-
           Command that publishes the crates when the caller's own target owns
           the publish order and feature set, e.g. "make publish". Empty
           publishes `packages` one at a time, skipping what the registry
-          already has.
+          already has. Set only for a crate release.
         type: string
         required: false
         default: ""
@@ -98,6 +126,21 @@ on:
       release-exists:
         description: "true when a GitHub Release for the tag already existed"
         value: ${{ jobs.check-release.outputs.release-exists }}
+    secrets:
+      release-token:
+        description: >-
+          Token with Contents write on release-repository, when the release
+          lands outside the calling repository. Empty = github.token.
+        required: false
+      NPM_TOKEN:
+        description: 'npm token for the legacy npm-auth "token" path; not needed for Trusted Publishing'
+        required: false
+
+env:
+  # Every job that touches the release answers the same two questions: where
+  # it lands and with which credential. Empty inputs mean "this repository,
+  # github.token".
+  RELEASE_REPOSITORY: ${{ inputs.release-repository || github.repository }}
 
 jobs:
   check-version:
@@ -148,25 +191,23 @@ jobs:
     outputs:
       release-exists: ${{ steps.check-release.outputs.release-exists }}
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
       - name: Check if GitHub release exists
         id: check-release
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          RELEASE_REPOSITORY: ${{ inputs.release-repository || github.repository }}
         shell: bash
         run: |
           TAG_NAME="v${{ needs.check-version.outputs.version }}"
-          echo "Checking if GitHub release for tag $TAG_NAME exists..."
+          echo "Checking if release for tag $TAG_NAME exists in $RELEASE_REPOSITORY..."
           HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
             -H "Authorization: token $GITHUB_TOKEN" \
-            "https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG_NAME")
+            "https://api.github.com/repos/$RELEASE_REPOSITORY/releases/tags/$TAG_NAME")
           if [ "$HTTP_STATUS" = "200" ]; then
-            echo "GitHub release for $TAG_NAME already exists"
+            echo "Release for $TAG_NAME already exists"
             echo "release-exists=true" >> $GITHUB_OUTPUT
           else
-            echo "GitHub release for $TAG_NAME does not exist"
+            echo "Release for $TAG_NAME does not exist"
             echo "release-exists=false" >> $GITHUB_OUTPUT
           fi
 
@@ -206,8 +247,141 @@ jobs:
         working-directory: ${{ matrix.gate.directory || '.' }}
         run: ${{ matrix.gate.run }}
 
+  create-release:
+    name: Create GitHub Release
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    needs: [check-version, check-release, gate, publish, npm]
+    # publish and npm are skipped by an app release (no crates, no npm
+    # package); a skipped dependency is not a failed one.
+    if: |
+      always() &&
+      needs.check-release.outputs.release-exists == 'false' &&
+      needs.check-release.result == 'success' &&
+      needs.gate.result == 'success' &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
+      (needs.npm.result == 'success' || needs.npm.result == 'skipped')
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify crates exist on crates.io
+        # A crate release only: an app repo ships no crates, and asking the
+        # registry about its root Cargo.toml name would fail the release for
+        # something it never published.
+        if: inputs.packages != '' || inputs.publish-command != ''
+        env:
+          PACKAGES: ${{ inputs.packages }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        shell: bash
+        run: |
+          if [ -z "$PACKAGES" ]; then
+            PACKAGES=$(grep -m1 '^name = ' Cargo.toml | sed -E 's/^name = "([^"]+)".*/\1/')
+          fi
+          # A freshly published version takes seconds to appear in the
+          # index: poll with a bound instead of failing the release on the
+          # first look.
+          for crate in $PACKAGES; do
+            echo "Verifying $crate@$VERSION exists on crates.io..."
+            found=false
+            for attempt in $(seq 1 12); do
+              HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -H "User-Agent: spaeti-release-workflow" "https://crates.io/api/v1/crates/$crate/$VERSION")
+              if [ "$HTTP_STATUS" = "200" ]; then
+                found=true
+                break
+              fi
+              echo "  not visible yet (attempt $attempt/12, HTTP $HTTP_STATUS), waiting 10s"
+              sleep 10
+            done
+            if [ "$found" != "true" ]; then
+              echo "$crate@$VERSION still not found on crates.io after 2 minutes"
+              exit 1
+            fi
+          done
+
+      - name: Verify npm package exists
+        if: inputs.npm-package != ''
+        env:
+          NPM_PACKAGE: ${{ inputs.npm-package }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        shell: bash
+        run: |
+          # Same race as crates.io: the registry answers 404 for a few
+          # seconds after a successful publish.
+          found=false
+          for attempt in $(seq 1 12); do
+            NPM_VERSION=$(npm view "$NPM_PACKAGE@$VERSION" version 2>/dev/null || echo "")
+            if [ "$NPM_VERSION" = "$VERSION" ]; then
+              found=true
+              break
+            fi
+            echo "  not visible yet (attempt $attempt/12), waiting 10s"
+            sleep 10
+          done
+          if [ "$found" != "true" ]; then
+            echo "$NPM_PACKAGE@$VERSION still not found on npm after 2 minutes"
+            exit 1
+          fi
+          echo "$NPM_PACKAGE@$VERSION verified on npm"
+
+      - name: Generate changelog
+        id: changelog
+        shell: bash
+        run: |
+          VERSION="${{ needs.check-version.outputs.version }}"
+          echo "Generating changelog for version $VERSION..."
+
+          # Try to extract from CHANGELOG.md
+          if [ -f CHANGELOG.md ]; then
+            awk "/^## \[$VERSION\]/{flag=1; next} /^## \[/{flag=0} flag" CHANGELOG.md > changelog.txt
+            if [ -s changelog.txt ]; then
+              echo "Extracted changelog from CHANGELOG.md"
+              echo "found-changelog=true" >> $GITHUB_OUTPUT
+              exit 0
+            fi
+          fi
+
+          # Fallback to git log
+          echo "No CHANGELOG.md entry found for $VERSION, using git log"
+          PREV_TAG=$(git tag --sort=-version:refname | grep -v "^${{ github.ref_name }}$" | head -1)
+
+          if [ -z "$PREV_TAG" ]; then
+            echo "No previous tag found, using all commits"
+            git log --pretty=format:"- %s (%h)" > changelog.txt
+          else
+            echo "Previous tag: $PREV_TAG"
+            git log --pretty=format:"- %s (%h)" $PREV_TAG..${{ github.ref_name }} > changelog.txt
+          fi
+
+          echo "Generated changelog with $(wc -l < changelog.txt) entries"
+          echo "found-changelog=true" >> $GITHUB_OUTPUT
+
+      - name: Create Release
+        env:
+          GH_TOKEN: ${{ secrets.release-token || github.token }}
+        shell: bash
+        run: |
+          PRERELEASE_FLAG=""
+          if [[ "${{ needs.check-version.outputs.version }}" == *"-"* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          gh release create "${{ github.ref_name }}" \
+            --repo "$RELEASE_REPOSITORY" \
+            --title "Release ${{ needs.check-version.outputs.version }}" \
+            --notes-file changelog.txt \
+            $PRERELEASE_FLAG
+
   publish:
     name: Publish to crates.io
+    # A crate release only: an app repo sets neither input and skips the job
+    # outright (its preflight would otherwise read the root Cargo.toml and
+    # drive toward a crates.io publish the repo never wanted).
+    if: inputs.packages != '' || inputs.publish-command != ''
     outputs:
       needed: ${{ steps.check.outputs.needed }}
     runs-on: ${{ fromJSON(inputs.runner) }}
@@ -383,125 +557,63 @@ jobs:
           npm publish --access public
           echo "Published $NPM_PACKAGE@$VERSION to npm"
 
-  create-release:
-    name: Create GitHub Release
-    runs-on: ${{ fromJSON(inputs.runner) }}
+  artifacts:
+    name: "${{ matrix.artifact.name }}"
+    runs-on: ${{ matrix.artifact.labels }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    needs: [check-version, check-release, gate, publish, npm]
+    needs: [check-version, gate, create-release]
+    # The release job ran (created the release) or was skipped (it already
+    # existed): either way there is a release to attach to. A failed gate or
+    # a failed release job means there is nothing to attach to, so skip.
     if: |
       always() &&
-      needs.check-release.outputs.release-exists == 'false' &&
-      needs.check-release.result == 'success' &&
+      inputs.artifacts != '' &&
+      needs.check-version.result == 'success' &&
       needs.gate.result == 'success' &&
-      needs.publish.result == 'success' &&
-      (needs.npm.result == 'success' || needs.npm.result == 'skipped')
+      (needs.create-release.result == 'success' || needs.create-release.result == 'skipped')
+    # One job per entry, each on its own runner: the packages are built where
+    # they run, and the files are attached from the job that built them —
+    # nothing is stored as a workflow artifact.
     permissions:
       contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        artifact: ${{ fromJSON(inputs.artifacts || '[]') }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
-          fetch-depth: 0
+          toolchain: ${{ inputs.toolchain }}
+          # Extra targets stay caller-side: an entry's run adds its own
+          # (`rustup target add x86_64-apple-darwin`, say).
+          components: clippy,rustfmt
+          cache: ${{ inputs.use-cache }}
 
-      - name: Verify crates exist on crates.io
+      - name: Install the pinned nightly rustfmt
+        if: inputs.rustfmt-nightly != ''
+        shell: bash
+        run: rustup toolchain install "${{ inputs.rustfmt-nightly }}" --profile minimal --component rustfmt
+
+      - name: ${{ matrix.artifact.name }}
         env:
-          PACKAGES: ${{ inputs.packages }}
           VERSION: ${{ needs.check-version.outputs.version }}
         shell: bash
-        run: |
-          if [ -z "$PACKAGES" ]; then
-            PACKAGES=$(grep -m1 '^name = ' Cargo.toml | sed -E 's/^name = "([^"]+)".*/\1/')
-          fi
-          # A freshly published version takes seconds to appear in the
-          # index: poll with a bound instead of failing the release on the
-          # first look.
-          for crate in $PACKAGES; do
-            echo "Verifying $crate@$VERSION exists on crates.io..."
-            found=false
-            for attempt in $(seq 1 12); do
-              HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -H "User-Agent: spaeti-release-workflow" "https://crates.io/api/v1/crates/$crate/$VERSION")
-              if [ "$HTTP_STATUS" = "200" ]; then
-                found=true
-                break
-              fi
-              echo "  not visible yet (attempt $attempt/12, HTTP $HTTP_STATUS), waiting 10s"
-              sleep 10
-            done
-            if [ "$found" != "true" ]; then
-              echo "$crate@$VERSION still not found on crates.io after 2 minutes"
-              exit 1
-            fi
-          done
+        run: ${{ matrix.artifact.run }}
 
-      - name: Verify npm package exists
-        if: inputs.npm-package != ''
+      - name: Attach the files to the release
         env:
-          NPM_PACKAGE: ${{ inputs.npm-package }}
-          VERSION: ${{ needs.check-version.outputs.version }}
+          GH_TOKEN: ${{ secrets.release-token || github.token }}
         shell: bash
         run: |
-          # Same race as crates.io: the registry answers 404 for a few
-          # seconds after a successful publish.
-          found=false
-          for attempt in $(seq 1 12); do
-            NPM_VERSION=$(npm view "$NPM_PACKAGE@$VERSION" version 2>/dev/null || echo "")
-            if [ "$NPM_VERSION" = "$VERSION" ]; then
-              found=true
-              break
-            fi
-            echo "  not visible yet (attempt $attempt/12), waiting 10s"
-            sleep 10
-          done
-          if [ "$found" != "true" ]; then
-            echo "$NPM_PACKAGE@$VERSION still not found on npm after 2 minutes"
-            exit 1
-          fi
-          echo "$NPM_PACKAGE@$VERSION verified on npm"
-
-      - name: Generate changelog
-        id: changelog
-        shell: bash
-        run: |
-          VERSION="${{ needs.check-version.outputs.version }}"
-          echo "Generating changelog for version $VERSION..."
-
-          # Try to extract from CHANGELOG.md
-          if [ -f CHANGELOG.md ]; then
-            awk "/^## \[$VERSION\]/{flag=1; next} /^## \[/{flag=0} flag" CHANGELOG.md > changelog.txt
-            if [ -s changelog.txt ]; then
-              echo "Extracted changelog from CHANGELOG.md"
-              echo "found-changelog=true" >> $GITHUB_OUTPUT
-              exit 0
-            fi
-          fi
-
-          # Fallback to git log
-          echo "No CHANGELOG.md entry found for $VERSION, using git log"
-          PREV_TAG=$(git tag --sort=-version:refname | grep -v "^${{ github.ref_name }}$" | head -1)
-
-          if [ -z "$PREV_TAG" ]; then
-            echo "No previous tag found, using all commits"
-            git log --pretty=format:"- %s (%h)" > changelog.txt
-          else
-            echo "Previous tag: $PREV_TAG"
-            git log --pretty=format:"- %s (%h)" $PREV_TAG..${{ github.ref_name }} > changelog.txt
-          fi
-
-          echo "Generated changelog with $(wc -l < changelog.txt) entries"
-          echo "found-changelog=true" >> $GITHUB_OUTPUT
-
-      - name: Create Release
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          PRERELEASE_FLAG=""
-          if [[ "${{ needs.check-version.outputs.version }}" == *"-"* ]]; then
-            PRERELEASE_FLAG="--prerelease"
-          fi
-
-          gh release create "${{ github.ref_name }}" \
-            --title "Release ${{ needs.check-version.outputs.version }}" \
-            --notes-file changelog.txt \
-            $PRERELEASE_FLAG
+          # The release exists: create-release made it, or check-release saw
+          # it already there. If neither is true the needs chain above has
+          # already skipped this job.
+          gh release view "${{ github.ref_name }}" --repo "$RELEASE_REPOSITORY" > /dev/null
+          # The caller's glob, expanded here: every match is attached, and
+          # --clobber replaces a file a failed earlier attempt left behind.
+          gh release upload "${{ github.ref_name }}" ${{ matrix.artifact.files }} \
+            --repo "$RELEASE_REPOSITORY" --clobber

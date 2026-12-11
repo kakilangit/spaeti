@@ -164,10 +164,12 @@ jobs:
 ### `.github/workflows/reusable-rust-release.yml`
 
 The tag-driven release flow: version consistency check, the repository's own
-gate, crates.io publish via
+gate, the GitHub Release with its notes from `CHANGELOG.md`, and then either
+(or both) of two shapes.
+
+**Crate release** — publish via
 [Trusted Publishing](https://crates.io/docs/trusted-publishing) (OIDC — no
-long-lived token), optional npm publish for a wasm crate, and the GitHub
-Release.
+long-lived token) and optionally npm for a wasm crate:
 
 ```yaml
 jobs:
@@ -175,21 +177,56 @@ jobs:
     uses: kakilangit/spaeti/.github/workflows/reusable-rust-release.yml@v0.9.0
     with:
       toolchain: "1.100"
+      gate: |
+        [
+          {"name": "make ci", "run": "make ci"}
+        ]
       packages: "crate-a crate-b"          # space-separated, in publish order; empty = root crate
+      publish-command: "make publish"      # or the caller's own publish target
       crates-environment: "release"        # must match the environment in the crate's Trusted Publisher config
       npm-package: ""                      # empty = skip npm
       npm-crate-path: ""                   # the wasm crate directory, when publishing to npm
       npm-auth: "oidc"                     # or "token" (legacy NPM_TOKEN)
       npm-environment: "release"           # must match the npm Trusted Publisher config
-      gate: |
-        [
-          {"name": "make ci", "run": "make ci"}
-        ]
     secrets: inherit                       # NPM_TOKEN, when publishing to npm
     permissions:
       contents: write                      # the GitHub Release
       id-token: write                      # crates.io Trusted Publishing
 ```
+
+**App release** — no crates, no npm: `artifacts` builds the packages, one job
+per entry on its own runner, and attaches the files to the release. The
+repository's own tag checks are a gate entry; signing and its secrets stay in
+the entry's `run`. Set `release-repository` (with the `release-token` secret)
+when the source is private and the releases are public:
+
+```yaml
+jobs:
+  release:
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-release.yml@v0.9.0
+    with:
+      runner: '["self-hosted", "ci-amd64"]'
+      toolchain: "1.100"
+      rustfmt-nightly: "nightly-2026-12-04"
+      gate: |
+        [
+          {"name": "make release-check", "run": "make release-check TAG=${{ github.ref_name }}"}
+        ]
+      release-repository: "owner/app"      # empty = this repository
+      artifacts: |
+        [
+          {"name": "Linux (x86_64)",    "labels": ["self-hosted", "ci-amd64"],   "run": "make appimage && make deb", "files": "dist/*.AppImage dist/*.deb"},
+          {"name": "macOS (universal)", "labels": ["self-hosted", "flatwhite"], "run": "make dmg UNIVERSAL=1",      "files": "dist/*.dmg"}
+        ]
+    secrets: inherit                        # release-token, when release-repository is set
+    permissions:
+      contents: write                       # the GitHub Release and its assets
+```
+
+The GitHub Release is created before the artifact jobs run; when it already
+exists (a rerun), the files are attached again with `--clobber`. Packages are
+attached from the job that built them — nothing is stored as a workflow
+artifact.
 
 The pre-release gate and the publish are the caller's too, on the same terms as
 the CI workflow:
@@ -197,7 +234,7 @@ the CI workflow:
 | Input | Meaning |
 |---|---|
 | `gate` | **Required.** JSON array of the repository's own pre-release gate steps, one job each, exactly as in the CI workflow |
-| `publish-command` | Command that publishes the crates, e.g. `make publish`, when the caller's own target owns the order and the feature set. Empty publishes `packages` one at a time and skips what the registry already has. Either way the registry preflight decides whether an OIDC token is requested, and the token reaches the command as `CARGO_REGISTRY_TOKEN` |
+| `publish-command` | Command that publishes the crates, e.g. `make publish`, when the caller's own target owns the order and the feature set. Empty publishes `packages` one at a time and skips what the registry already has. Either way the registry preflight decides whether an OIDC token is requested, and the token reaches the command as `CARGO_REGISTRY_TOKEN`. Crate releases only: a repo that sets neither `packages` nor `publish-command` skips the publish job entirely |
 
 `publish` and `npm` wait for the gate, so a release is never published past a
 red gate.
