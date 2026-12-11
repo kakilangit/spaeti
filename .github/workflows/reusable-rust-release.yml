@@ -97,14 +97,6 @@ on:
         type: string
         required: false
         default: release
-      npm-auth:
-        description: >-
-          "oidc" (default) uses npm Trusted Publishing — no token, provenance
-          generated automatically, requires id-token: write and npm CLI >=
-          11.5.1; "token" writes NPM_TOKEN to .npmrc (legacy accounts).
-        type: string
-        required: false
-        default: oidc
       npm-crate-path:
         description: Directory of the wasm crate, when npm-package is set
         type: string
@@ -131,9 +123,6 @@ on:
         description: >-
           Token with Contents write on release-repository, when the release
           lands outside the calling repository. Empty = github.token.
-        required: false
-      NPM_TOKEN:
-        description: 'npm token for the legacy npm-auth "token" path; not needed for Trusted Publishing'
         required: false
 
 env:
@@ -528,7 +517,6 @@ jobs:
 
       - name: Check and publish to npm
         env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
           NPM_PACKAGE: ${{ inputs.npm-package }}
           NPM_CRATE_PATH: ${{ inputs.npm-crate-path }}
           VERSION: ${{ needs.check-version.outputs.version }}
@@ -546,14 +534,9 @@ jobs:
           # The npm package takes the caller's chosen name, whatever the
           # crate's own package.json says.
           sed -i "s/\"name\": \"[^\"]*\"/\"name\": \"$NPM_PACKAGE\"/" package.json
-          if [ "${{ inputs.npm-auth }}" = "token" ]; then
-            # Legacy path: a token with publish rights in .npmrc.
-            echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > .npmrc
-          else
-            # Trusted Publishing: the npm CLI detects the OIDC environment and
-            # exchanges it itself; provenance is generated automatically.
-            echo "Trusted Publishing (OIDC): no .npmrc written"
-          fi
+          # Trusted Publishing: the npm CLI detects the OIDC environment and
+          # exchanges it itself; provenance is generated automatically. No
+          # token exists in the repository.
           npm publish --access public
           echo "Published $NPM_PACKAGE@$VERSION to npm"
 

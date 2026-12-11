@@ -186,9 +186,8 @@ jobs:
       crates-environment: "release"        # must match the environment in the crate's Trusted Publisher config
       npm-package: ""                      # empty = skip npm
       npm-crate-path: ""                   # the wasm crate directory, when publishing to npm
-      npm-auth: "oidc"                     # or "token" (legacy NPM_TOKEN)
       npm-environment: "release"           # must match the npm Trusted Publisher config
-    secrets: inherit                       # NPM_TOKEN, when publishing to npm
+    secrets: inherit                       # release-token, when release-repository is set
     permissions:
       contents: write                      # the GitHub Release
       id-token: write                      # crates.io Trusted Publishing
@@ -239,13 +238,12 @@ the CI workflow:
 `publish` and `npm` wait for the gate, so a release is never published past a
 red gate.
 
-npm publishing defaults to **Trusted Publishing** (OIDC): register a Trusted
-Publisher on npmjs.com (repository, workflow filename, environment, and
+npm publishing is **Trusted Publishing** (OIDC), the only path: register a
+Trusted Publisher on npmjs.com (repository, workflow filename, environment, and
 *allow direct `npm publish`* — staged publishing alone cannot finish a release
-unattended), grant `id-token: write` — the job already does — and no
-`NPM_TOKEN` is needed. npm generates provenance automatically. The environment
-here and on npmjs.com must be the same value. Set `npm-auth: "token"` only for
-accounts without Trusted Publishing.
+unattended), grant `id-token: write` — the job already does — and no token
+exists anywhere in the repository. npm generates provenance automatically. The
+environment here and on npmjs.com must be the same value.
 
 The publish job runs in the GitHub environment named by `crates-environment`;
 that exact environment must be registered in the crate's Trusted Publisher
