@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.9.0](https://github.com/kakilangit/spaeti/compare/v0.8.1...v0.9.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **workflows:** no house gate, the repository's gate is required ([#34](https://github.com/kakilangit/spaeti/issues/34))
+
+### Features
+
+* **workflows:** no house gate, the repository's gate is required ([#34](https://github.com/kakilangit/spaeti/issues/34)) ([dbf8b41](https://github.com/kakilangit/spaeti/commit/dbf8b414170f646db48fb4a2d5ce6e1374295b5eb709eb77852cdcfe8ac37ad9))
+
 ## [0.8.1](https://github.com/kakilangit/spaeti/compare/v0.8.0...v0.8.1) (2026-12-11)
 
 
