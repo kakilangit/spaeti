@@ -1,0 +1,329 @@
+name: Rust Release (reusable)
+
+# Called by consumer repositories on a version tag push; never runs on
+# spaeti's own pushes. The caller grants `id-token: write` (crates.io
+# Trusted Publishing) and `contents: write` (the GitHub Release), and passes
+# `secrets: inherit` so the npm token reaches the npm job when used.
+
+on:
+  workflow_call:
+    inputs:
+      toolchain:
+        description: The repo's pinned rust toolchain (e.g. "1.100")
+        type: string
+        required: true
+      rustfmt-nightly:
+        description: Pinned nightly with rustfmt for `make fmt-check`; empty = not needed
+        type: string
+        required: false
+        default: ""
+      packages:
+        description: Space-separated crate names to publish, in dependency order; empty = the root crate only
+        type: string
+        required: false
+        default: ""
+      crates-environment:
+        description: GitHub environment the crates.io Trusted Publisher config expects (e.g. "release")
+        type: string
+        required: false
+        default: release
+      npm-package:
+        description: npm package name to publish a wasm crate as; empty = skip npm
+        type: string
+        required: false
+        default: ""
+      npm-crate-path:
+        description: Directory of the wasm crate, when npm-package is set
+        type: string
+        required: false
+        default: wasm
+    outputs:
+      version:
+        description: The released version (tag without the v prefix)
+        value: ${{ jobs.check-version.outputs.version }}
+      release-exists:
+        description: "true when a GitHub Release for the tag already existed"
+        value: ${{ jobs.check-release.outputs.release-exists }}
+
+jobs:
+  check-version:
+    name: Check Version Consistency
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.get-version.outputs.version }}
+      tag-version: ${{ steps.get-tag.outputs.version }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Get version from Cargo.toml
+        id: get-version
+        run: |
+          VERSION=$(grep '^version = ' Cargo.toml | head -1 | sed -E 's/^version = "([^"]+)".*/\1/')
+          echo "version=$VERSION" >> $GITHUB_OUTPUT
+          echo "Cargo.toml version: $VERSION"
+
+      - name: Get version from tag
+        id: get-tag
+        run: |
+          TAG_VERSION=${GITHUB_REF#refs/tags/v}
+          echo "version=$TAG_VERSION" >> $GITHUB_OUTPUT
+          echo "Tag version: $TAG_VERSION"
+
+      - name: Verify versions match
+        run: |
+          if [ "${{ steps.get-version.outputs.version }}" != "${{ steps.get-tag.outputs.version }}" ]; then
+            echo "Version mismatch: Cargo.toml has ${{ steps.get-version.outputs.version }}, tag has ${{ steps.get-tag.outputs.version }}"
+            exit 1
+          fi
+          echo "Versions match: ${{ steps.get-version.outputs.version }}"
+
+  check-release:
+    name: Check if GitHub Release Exists
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: check-version
+    outputs:
+      release-exists: ${{ steps.check-release.outputs.release-exists }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Check if GitHub release exists
+        id: check-release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          TAG_NAME="v${{ needs.check-version.outputs.version }}"
+          echo "Checking if GitHub release for tag $TAG_NAME exists..."
+          HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" \
+            -H "Authorization: token $GITHUB_TOKEN" \
+            "https://api.github.com/repos/${{ github.repository }}/releases/tags/$TAG_NAME")
+          if [ "$HTTP_STATUS" = "200" ]; then
+            echo "GitHub release for $TAG_NAME already exists"
+            echo "release-exists=true" >> $GITHUB_OUTPUT
+          else
+            echo "GitHub release for $TAG_NAME does not exist"
+            echo "release-exists=false" >> $GITHUB_OUTPUT
+          fi
+
+  test:
+    name: Test Before Release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    needs: check-version
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: ${{ inputs.toolchain }}
+          components: rustfmt,clippy
+
+      - name: Install the pinned nightly rustfmt
+        if: inputs.rustfmt-nightly != ''
+        run: rustup toolchain install "${{ inputs.rustfmt-nightly }}" --profile minimal --component rustfmt
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
+        with:
+          tool: cargo-deny
+
+      - name: Run CI checks
+        run: make ci
+
+  publish:
+    name: Publish to crates.io
+    runs-on: ubuntu-latest
+    needs: [check-version, check-release, test]
+    if: needs.check-release.outputs.release-exists == 'false'
+    # id-token: write is what crates.io Trusted Publishing exchanges for a
+    # short-lived publish token. The GitHub environment must match the
+    # environment registered in the crate's Trusted Publisher config.
+    environment: ${{ inputs.crates-environment }}
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: ${{ inputs.toolchain }}
+
+      - name: Exchange OIDC token for a crates.io publish token
+        id: auth
+        uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+
+      - name: Cache dependencies
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+
+      - name: Publish crates
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+          PACKAGES: ${{ inputs.packages }}
+        run: |
+          VERSION=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/^version = "(.*)"/\1/')
+          if [ -z "$PACKAGES" ]; then
+            # Empty input: publish the root crate only.
+            set -- "$(grep -m1 '^name = ' Cargo.toml | sed -E 's/^name = "(.*)"/\1/')"
+          else
+            set -- $PACKAGES
+          fi
+          for crate in "$@"; do
+            echo "Publishing $crate@$VERSION..."
+            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -H "User-Agent: spaeti-release-workflow" "https://crates.io/api/v1/crates/$crate/$VERSION")
+            if [ "$HTTP_STATUS" = "200" ]; then
+              echo "$crate@$VERSION already published, skipping"
+              continue
+            fi
+            cargo publish --package "$crate"
+            echo "Waiting for crates.io propagation..."
+            sleep 30
+          done
+
+  npm:
+    name: Publish ${{ inputs.npm-package }} to npm
+    runs-on: ubuntu-latest
+    needs: [check-version, test, publish]
+    if: inputs.npm-package != ''
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up Rust
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: ${{ inputs.toolchain }}
+
+      - name: Check and publish to npm
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_PACKAGE: ${{ inputs.npm-package }}
+          NPM_CRATE_PATH: ${{ inputs.npm-crate-path }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          NPM_VERSION=$(npm view "$NPM_PACKAGE@$VERSION" version 2>/dev/null || echo "")
+          if [ "$NPM_VERSION" = "$VERSION" ]; then
+            echo "$NPM_PACKAGE@$VERSION already published to npm, skipping"
+            exit 0
+          fi
+          cd "$NPM_CRATE_PATH"
+          npm install -g wasm-pack
+          wasm-pack build --target bundler --out-name "$NPM_PACKAGE"
+          cd pkg
+          # The npm package takes the caller's chosen name, whatever the
+          # crate's own package.json says.
+          sed -i "s/\"name\": \"[^\"]*\"/\"name\": \"$NPM_PACKAGE\"/" package.json
+          echo "//registry.npmjs.org/:_authToken=$NPM_TOKEN" > .npmrc
+          npm publish --access public
+          echo "Published $NPM_PACKAGE@$VERSION to npm"
+
+  create-release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    needs: [check-version, check-release, test, publish]
+    if: |
+      always() &&
+      needs.check-release.outputs.release-exists == 'false' &&
+      needs.check-release.result == 'success' &&
+      needs.test.result == 'success' &&
+      needs.publish.result == 'success' &&
+      (needs.npm.result == 'success' || needs.npm.result == 'skipped')
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Verify crates exist on crates.io
+        env:
+          PACKAGES: ${{ inputs.packages }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          if [ -z "$PACKAGES" ]; then
+            PACKAGES=$(grep -m1 '^name = ' Cargo.toml | sed -E 's/^name = "(.*)"/\1/')
+          fi
+          for crate in $PACKAGES; do
+            echo "Verifying $crate@$VERSION exists on crates.io..."
+            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -H "User-Agent: spaeti-release-workflow" "https://crates.io/api/v1/crates/$crate/$VERSION")
+            if [ "$HTTP_STATUS" != "200" ]; then
+              echo "$crate@$VERSION not found on crates.io"
+              exit 1
+            fi
+          done
+
+      - name: Verify npm package exists
+        if: inputs.npm-package != ''
+        env:
+          NPM_PACKAGE: ${{ inputs.npm-package }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+        run: |
+          NPM_VERSION=$(npm view "$NPM_PACKAGE@$VERSION" version 2>/dev/null || echo "")
+          if [ "$NPM_VERSION" != "$VERSION" ]; then
+            echo "$NPM_PACKAGE@$VERSION not found on npm"
+            exit 1
+          fi
+          echo "$NPM_PACKAGE@$VERSION verified on npm"
+
+      - name: Generate changelog
+        id: changelog
+        run: |
+          VERSION="${{ needs.check-version.outputs.version }}"
+          echo "Generating changelog for version $VERSION..."
+
+          # Try to extract from CHANGELOG.md
+          if [ -f CHANGELOG.md ]; then
+            awk "/^## \[$VERSION\]/{flag=1; next} /^## \[/{flag=0} flag" CHANGELOG.md > changelog.txt
+            if [ -s changelog.txt ]; then
+              echo "Extracted changelog from CHANGELOG.md"
+              echo "found-changelog=true" >> $GITHUB_OUTPUT
+              exit 0
+            fi
+          fi
+
+          # Fallback to git log
+          echo "No CHANGELOG.md entry found for $VERSION, using git log"
+          PREV_TAG=$(git tag --sort=-version:refname | grep -v "^${{ github.ref_name }}$" | head -1)
+
+          if [ -z "$PREV_TAG" ]; then
+            echo "No previous tag found, using all commits"
+            git log --pretty=format:"- %s (%h)" > changelog.txt
+          else
+            echo "Previous tag: $PREV_TAG"
+            git log --pretty=format:"- %s (%h)" $PREV_TAG..${{ github.ref_name }} > changelog.txt
+          fi
+
+          echo "Generated changelog with $(wc -l < changelog.txt) entries"
+          echo "found-changelog=true" >> $GITHUB_OUTPUT
+
+      - name: Create Release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PRERELEASE_FLAG=""
+          if [[ "${{ needs.check-version.outputs.version }}" == *"-"* ]]; then
+            PRERELEASE_FLAG="--prerelease"
+          fi
+
+          gh release create "${{ github.ref_name }}" \
+            --title "Release ${{ needs.check-version.outputs.version }}" \
+            --notes-file changelog.txt \
+            $PRERELEASE_FLAG
