@@ -1,41 +1,38 @@
 # REUSABLE — called by consumer repositories. Never runs on spaeti events.
 #
 # Every command is spelled out here (not hidden behind `make ci`), so the
-# Actions UI shows exactly what ran. Two things are the caller's choice:
+# Actions UI shows exactly what ran. Three things are the caller's choice:
 #
-# - Runner: `runner` is a JSON label array — ["ubuntu-latest"] (GitHub-hosted)
-#   or ["self-hosted","ci-arm64"] (your own box). On self-hosted runners leave
-#   `use-cache` false: they carry a persistent cargo home and target dir, so
-#   the GitHub cache only adds upload/download time.
+# - Platforms: `runners` is a JSON array of {name, labels} — one matrix entry
+#   per platform, so Linux, macOS, Windows or your own boxes all run the same
+#   file. Every step uses `shell: bash` (present on all three GitHub-hosted
+#   images) so one command line works everywhere.
+# - Lockfile: `crate-kind: binary` commits Cargo.lock by policy and every
+#   cargo command runs `--locked`; `library` ignores the lockfile (Cargo
+#   resolves per build) and runs without it.
 # - Features: crates with mutually exclusive features must never be built with
 #   --all-features, so every run names its own set.
 #
-# Long-lived self-hosted hosts should also pass `trusted-only: true`: the jobs
-# then skip pull requests from forks, which must never execute code there.
+# On self-hosted runners pass `use-cache: false` (they keep cargo home and
+# target) and `trusted-only: true` (long-lived hosts never run fork PRs).
 
 name: Rust CI (reusable)
 
 on:
   workflow_call:
     inputs:
-      runner:
-        description: JSON array of runner labels, e.g. ["ubuntu-latest"] or ["self-hosted","ci-arm64"]
+      runners:
+        description: >-
+          JSON array of platforms: [{"name":"ubuntu","labels":["ubuntu-latest"]},
+          {"name":"macos","labels":["macos-latest"]}]. One matrix entry each.
         type: string
         required: false
-        default: '["ubuntu-latest"]'
+        default: '[{"name":"ubuntu-latest","labels":["ubuntu-latest"]}]'
       timeout-minutes:
         description: Per-job timeout, so a wedged step is a failure to look at, not a queue
         type: number
         required: false
         default: 20
-      fetch-locked:
-        description: >-
-          Run `cargo fetch --locked` before the checks — true only where
-          Cargo.lock is committed (applications); libraries that ignore it
-          must leave this false.
-        type: boolean
-        required: false
-        default: false
       use-cache:
         description: Enable the GitHub Actions cache — false on self-hosted runners (they keep cargo home/target)
         type: boolean
@@ -55,6 +52,13 @@ on:
         type: string
         required: false
         default: ""
+      crate-kind:
+        description: >-
+          "binary" commits Cargo.lock and builds --locked (reproducible
+          releases); "library" ignores the lockfile and never passes --locked.
+        type: string
+        required: false
+        default: library
       clippy-features:
         description: Feature selection for clippy — "default", "none", or a comma list
         type: string
@@ -76,27 +80,30 @@ on:
 
 jobs:
   fmt:
-    name: cargo fmt --check
+    name: "cargo fmt --check (${{ matrix.runner.name }})"
     if: >-
       !inputs.trusted-only ||
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    runs-on: ${{ matrix.runner.labels }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
 
       - name: Install the pinned nightly rustfmt
         if: inputs.rustfmt-nightly != ''
-        run: |
-          # Self-hosted runners keep toolchains, so this is a no-op after the
-          # first run; GitHub-hosted ones pay for it once per job.
-          rustup toolchain install "${{ inputs.rustfmt-nightly }}" --profile minimal --component rustfmt
+        shell: bash
+        run: rustup toolchain install "${{ inputs.rustfmt-nightly }}" --profile minimal --component rustfmt
 
       - name: cargo fmt --check
+        shell: bash
         run: |
           if [ -n "${{ inputs.rustfmt-nightly }}" ]; then
             cargo +${{ inputs.rustfmt-nightly }} fmt --all --check
@@ -105,15 +112,19 @@ jobs:
           fi
 
   audit:
-    name: cargo deny check
+    name: "cargo deny check (${{ matrix.runner.name }})"
     if: >-
       !inputs.trusted-only ||
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    runs-on: ${{ matrix.runner.labels }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -124,28 +135,32 @@ jobs:
           tool: cargo-deny
 
       - name: Nothing resolves beyond the committed lockfile
-        if: inputs.fetch-locked
+        if: inputs.crate-kind == 'binary'
+        shell: bash
         run: cargo fetch --locked
 
       - name: cargo deny check
+        shell: bash
         run: cargo deny check advisories bans licenses sources
 
   clippy:
-    name: "cargo clippy (features: ${{ inputs.clippy-features }})"
+    name: "cargo clippy (features: ${{ inputs.clippy-features }}, ${{ matrix.runner.name }})"
     if: >-
       !inputs.trusted-only ||
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    runs-on: ${{ matrix.runner.labels }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
 
-      # cache follows the input: on self-hosted runners the persistent cargo
-      # home and target dir already do the job.
       - name: Install Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
@@ -154,27 +169,31 @@ jobs:
           cache: ${{ inputs.use-cache }}
 
       - name: cargo clippy
+        shell: bash
         run: |
           case "${{ inputs.clippy-features }}" in
             default) FEATURES="" ;;
             none)    FEATURES="--no-default-features" ;;
             *)       FEATURES="--features ${{ inputs.clippy-features }}" ;;
           esac
-          cargo clippy --workspace --all-targets $FEATURES -- -D warnings -W clippy::pedantic
+          LOCKED=""
+          if [ "${{ inputs.crate-kind }}" = "binary" ]; then LOCKED="--locked"; fi
+          cargo clippy --workspace --all-targets $FEATURES $LOCKED -- -D warnings -W clippy::pedantic
 
   test:
-    name: "cargo test (features: ${{ matrix.features }})"
+    name: "cargo test (features: ${{ matrix.features }}, ${{ matrix.runner.name }})"
     if: >-
       !inputs.trusted-only ||
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    runs-on: ${{ matrix.runner.labels }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     strategy:
       fail-fast: false
       matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
         features: ${{ fromJSON(inputs.test-feature-sets) }}
     steps:
       - name: Checkout code
@@ -187,24 +206,31 @@ jobs:
           cache: ${{ inputs.use-cache }}
 
       - name: cargo test
+        shell: bash
         run: |
           case "${{ matrix.features }}" in
             default) FEATURES="" ;;
             none)    FEATURES="--no-default-features" ;;
             *)       FEATURES="--features ${{ matrix.features }}" ;;
           esac
-          cargo test --workspace $FEATURES
+          LOCKED=""
+          if [ "${{ inputs.crate-kind }}" = "binary" ]; then LOCKED="--locked"; fi
+          cargo test --workspace $FEATURES $LOCKED
 
   doc:
-    name: cargo test --doc
+    name: "cargo test --doc (${{ matrix.runner.name }})"
     if: >-
       !inputs.trusted-only ||
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    runs-on: ${{ matrix.runner.labels }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -216,25 +242,32 @@ jobs:
           cache: ${{ inputs.use-cache }}
 
       - name: cargo test --doc
+        shell: bash
         run: |
           case "${{ inputs.clippy-features }}" in
             default) FEATURES="" ;;
             none)    FEATURES="--no-default-features" ;;
-            *)      FEATURES="--features ${{ inputs.clippy-features }}" ;;
+            *)       FEATURES="--features ${{ inputs.clippy-features }}" ;;
           esac
-          cargo test --workspace --doc $FEATURES
+          LOCKED=""
+          if [ "${{ inputs.crate-kind }}" = "binary" ]; then LOCKED="--locked"; fi
+          cargo test --workspace --doc $FEATURES $LOCKED
 
   examples:
-    name: cargo run --example
+    name: "cargo run --example (${{ matrix.runner.name }})"
     if: >-
       inputs.examples != '' &&
       (!inputs.trusted-only ||
       github.event_name == 'push' ||
       (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false))
-    runs-on: ${{ fromJSON(inputs.runner) }}
+    runs-on: ${{ matrix.runner.labels }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: ${{ fromJSON(inputs.runners) }}
     env:
       EXAMPLES: ${{ inputs.examples }}
     steps:
@@ -248,8 +281,11 @@ jobs:
           cache: ${{ inputs.use-cache }}
 
       - name: Run each example
+        shell: bash
         run: |
+          LOCKED=""
+          if [ "${{ inputs.crate-kind }}" = "binary" ]; then LOCKED="--locked"; fi
           for example in $EXAMPLES; do
-            echo "== cargo run --example $example"
-            cargo run --example "$example"
+            echo "== cargo run --example $example $LOCKED"
+            cargo run --example "$example" $LOCKED
           done

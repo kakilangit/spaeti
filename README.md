@@ -29,14 +29,45 @@ Feature selection is the caller's:
 
 | Input | Meaning |
 |---|---|
-| `runner` | JSON label array: `["ubuntu-latest"]`, `["self-hosted","ci-arm64"]`, or several labels |
+| `runners` | JSON array of platforms: `[{"name":"ubuntu","labels":["ubuntu-latest"]},{"name":"macos","labels":["macos-latest"]}]` — one matrix entry each |
+| `crate-kind` | `binary` commits Cargo.lock and builds `--locked`; `library` (default) ignores the lockfile and never passes it |
 | `use-cache` | `true` on GitHub-hosted runners; `false` on self-hosted (they keep cargo home and target) |
 | `trusted-only` | `true` on self-hosted runners: skip pull requests from forks |
 | `timeout-minutes` | Per-job timeout, so a wedged step fails instead of queueing forever |
-| `fetch-locked` | `true` where Cargo.lock is committed (applications); leave `false` for libraries that ignore it |
 | `clippy-features` | `default`, `none` (`--no-default-features`), or a comma list |
 | `test-feature-sets` | JSON array, one parallel test run per entry; `["default", "none", "serde,json"]` |
 | `examples` | Space-separated example names to run; empty skips the job |
+
+### Multi-platform
+
+One call, several platforms. Every step runs `shell: bash` (present on the
+Linux, macOS and Windows GitHub-hosted images), so the same commands work
+everywhere:
+
+```yaml
+jobs:
+  ci:
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.4.0
+    with:
+      runners: |
+        [
+          {"name": "linux",   "labels": ["ubuntu-latest"]},
+          {"name": "macos",   "labels": ["macos-latest"]},
+          {"name": "windows", "labels": ["windows-latest"]}
+        ]
+      crate-kind: library     # binary ⇒ Cargo.lock committed, builds --locked
+      toolchain: "1.100"
+```
+
+`test` multiplies platforms by feature sets — two platforms and two sets is
+four jobs, all visible by name in the UI.
+
+### Binaries and libraries
+
+| `crate-kind` | Cargo.lock | Cargo commands |
+|---|---|---|
+| `binary` | committed by policy | `--locked` on clippy, test, doc and examples; `cargo fetch --locked` before the audit |
+| `library` (default) | ignored (Cargo resolves per build) | never `--locked` |
 
 ### Self-hosted runners
 
@@ -48,16 +79,15 @@ jobs:
   ci:
     uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.2.0
     with:
-      runner: '["self-hosted", "ci-arm64"]'
+      runners: '[{"name":"ci-arm64","labels":["self-hosted","ci-arm64"]}]'
       use-cache: false          # nothing to download, nothing to upload
       trusted-only: true        # long-lived hosts never run fork pull requests
       timeout-minutes: 10
       toolchain: "1.100"
 ```
 
-To run the same gate on several runners, call the workflow once per label set
-in a matrix job — the labels are the caller's, so a Mac and a Linux box can
-each run the same file.
+The labels are the caller's: a Mac, a Linux box and an arm64 board can all run
+the same file.
 
 ```yaml
 jobs:
