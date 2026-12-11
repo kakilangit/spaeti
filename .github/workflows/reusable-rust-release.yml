@@ -223,6 +223,8 @@ jobs:
 
   publish:
     name: Publish to crates.io
+    outputs:
+      needed: ${{ steps.check.outputs.needed }}
     runs-on: ${{ fromJSON(inputs.runner) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     needs: [check-version, check-release, test]
@@ -244,8 +246,41 @@ jobs:
           toolchain: ${{ inputs.toolchain }}
           cache: ${{ inputs.use-cache }}
 
+      # Preflight: ask the registry before asking for credentials. A run
+      # where every crate is already published needs no token, and skipping
+      # the exchange avoids a needless dependency on the Trusted Publisher
+      # configuration.
+      - name: Which crates still need publishing
+        id: check
+        shell: bash
+        env:
+          PACKAGES: ${{ inputs.packages }}
+        run: |
+          VERSION=$(grep -m1 '^version = ' Cargo.toml | sed -E 's/^version = "([^"]+)".*/\1/')
+          if [ -z "$PACKAGES" ]; then
+            PACKAGES=$(grep -m1 '^name = ' Cargo.toml | sed -E 's/^name = "([^"]+)".*/\1/')
+          fi
+          MISSING=""
+          for crate in $PACKAGES; do
+            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -H "User-Agent: spaeti-release-workflow" "https://crates.io/api/v1/crates/$crate/$VERSION")
+            if [ "$HTTP_STATUS" = "200" ]; then
+              echo "$crate@$VERSION already published"
+            else
+              echo "$crate@$VERSION needs publishing"
+              MISSING="$MISSING $crate"
+            fi
+          done
+          MISSING="$(echo "$MISSING" | xargs)"
+          echo "missing=$MISSING" >> "$GITHUB_OUTPUT"
+          if [ -n "$MISSING" ]; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Exchange OIDC token for a crates.io publish token
         id: auth
+        if: steps.check.outputs.needed == 'true'
         uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
 
       - name: Cache dependencies
@@ -259,9 +294,10 @@ jobs:
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
       - name: Publish crates
+        if: steps.check.outputs.needed == 'true'
         env:
           CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
-          PACKAGES: ${{ inputs.packages }}
+          PACKAGES: ${{ steps.check.outputs.missing }}
         shell: bash
         run: |
           # Anchor on the closing quote: the line may end in a comment
