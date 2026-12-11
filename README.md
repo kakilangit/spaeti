@@ -6,7 +6,7 @@ The neighborhood Spätkauf for your codebase. Grab a reusable workflow, a Rust c
 | Path | What lives here |
 |---|---|
 | `.github/workflows/reusable-*.yml` | Reusable workflows (`workflow_call`), consumed by other repositories |
-| `.github/workflows/*.yml` (rest) | spaeti's own runners: release-please and the PR-title check |
+| `.github/workflows/*.yml` (rest) | spaeti's own runners: release-please, the PR-title check, and the self-test that calls our own reusable CI with a data gate |
 | `crates/` | Shared Rust crates (workspace members or standalone) — nothing published yet |
 | `skills/` | Shared AI agent skills — nothing here yet |
 
@@ -25,6 +25,12 @@ feature set), `cargo test --doc`, and the examples. Every command is visible
 in the Actions UI; nothing hides behind a Makefile target, and nothing ever
 uses `--all-features` (crates with mutually exclusive features would break).
 
+That is the default, and it is one of two shapes. A repository whose gate the
+house jobs cannot spell — a second feature set that needs `-p`, an example per
+feature combination, a `make ci` that already is the gate — passes its own
+commands as data instead. Same file, same plumbing, no new input: see
+[A gate is data](#a-gate-is-data) below.
+
 Feature selection is the caller's:
 
 | Input | Meaning |
@@ -37,6 +43,63 @@ Feature selection is the caller's:
 | `clippy-features` | `default`, `none` (`--no-default-features`), or a comma list |
 | `test-feature-sets` | JSON array, one parallel test run per entry; `["default", "none", "serde,json"]` |
 | `examples` | Space-separated example names to run; empty skips the job |
+| `gate` | JSON array of the caller's own gate steps, one job each: `[{"name":"make ci","run":"make fetch && make ci"}]`. Empty (the default) runs the six house jobs above |
+
+### A gate is data
+
+When the house jobs cannot spell a repository's gate, pass it in `gate`. Each
+entry is one job, named after `name`, run on every platform in `runners`, with
+the same checkout, toolchain, cache, fork guard and timeout the house jobs get.
+An entry is `{"name": ..., "run": ...}`, plus an optional `"directory"`
+(relative to the repository root) for a workspace in a subdirectory.
+
+A repository whose gate is its Makefile asks for exactly that:
+
+```yaml
+jobs:
+  ci:
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.8.0
+    with:
+      toolchain: "1.100"
+      rustfmt-nightly: "nightly-2026-12-04"
+      gate: |
+        [
+          {"name": "make ci", "run": "make fetch && make ci"}
+        ]
+```
+
+A repository with more than one feature set, or with a package-scoped build,
+spells the commands out — one job each, in the UI, the same commands its
+Makefile runs. `nulid` is the worked example: its two sqlx storage mappings are
+mutually exclusive and `cargo` unifies features across the workspace, so the
+bytea pass has to be `-p nulid`:
+
+```yaml
+    with:
+      toolchain: "1.100"
+      rustfmt-nightly: "nightly-2026-12-04"
+      crate-kind: library          # Cargo.lock is ignored here
+      gate: |
+        [
+          {"name": "fmt-check",      "run": "cargo +nightly-2026-12-04 fmt --all --check"},
+          {"name": "clippy uuid",    "run": "cargo clippy --workspace --all-targets --features sqlx-postgres-uuid,serde,derive -- -D warnings"},
+          {"name": "clippy bytea",   "run": "cargo clippy -p nulid --all-targets --features sqlx-postgres-bytea,serde,derive -- -D warnings"},
+          {"name": "test uuid",      "run": "cargo test --workspace --features sqlx-postgres-uuid,serde,derive"},
+          {"name": "test bytea",     "run": "cargo test -p nulid --features sqlx-postgres-bytea,serde,derive"},
+          {"name": "doc",            "run": "cargo test --workspace --doc --features sqlx-postgres-uuid,serde,derive"},
+          {"name": "bench",          "run": "cargo bench --features sqlx-postgres-uuid -- --test"},
+          {"name": "examples",       "run": "make examples"}
+        ]
+```
+
+`name` and `run` are free text, so a lint set, a bench, a `make` target or a
+script are all just entries — none of them becomes another input of this
+workflow. Entries run on every platform: two platforms and eight entries is
+sixteen jobs, all visible.
+
+This repository tests that plumbing on itself, with a two-entry placeholder
+gate in `.github/workflows/self-test.yml`. The house cargo path needs a Rust
+workspace and is exercised by the first consumer instead.
 
 ### Multi-platform
 
@@ -127,6 +190,17 @@ jobs:
       contents: write                      # the GitHub Release
       id-token: write                      # crates.io Trusted Publishing
 ```
+
+The pre-release gate and the publish are the caller's too, on the same terms as
+the CI workflow:
+
+| Input | Meaning |
+|---|---|
+| `gate` | JSON array of the caller's own pre-release gate steps, one job each, exactly as in the CI workflow. Empty (the default) runs the house gate: deny, fmt, clippy, the tests |
+| `publish-command` | Command that publishes the crates, e.g. `make publish`, when the caller's own target owns the order and the feature set. Empty publishes `packages` one at a time and skips what the registry already has. Either way the registry preflight decides whether an OIDC token is requested, and the token reaches the command as `CARGO_REGISTRY_TOKEN` |
+
+Exactly one of the house gate and `gate` runs; `publish` and `npm` wait for
+whichever it was, so a skipped job never strands a release.
 
 npm publishing defaults to **Trusted Publishing** (OIDC): register a Trusted
 Publisher on npmjs.com (repository, workflow filename, environment, and
