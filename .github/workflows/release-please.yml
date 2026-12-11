@@ -40,16 +40,18 @@ jobs:
     if: always() && needs.release-please.result == 'success'
     permissions:
       contents: write
-      # The moving tag points at commits that touch .github/workflows files,
-      # and pushing such a ref needs this scope.
-      workflows: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
+        with:
+          # RELEASE_TOKEN also carries the Workflows permission the tag push
+          # needs: the moving tag targets commits that touch workflow files,
+          # and github.token can never be granted that scope.
+          token: ${{ secrets.RELEASE_TOKEN || github.token }}
 
       - name: Re-point the moving major tag at the latest release
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_TOKEN: ${{ secrets.RELEASE_TOKEN || github.token }}
         run: |
           git fetch origin --tags --force
           LATEST=$(git tag --list 'v[0-9]*' --sort=-v:refname | head -1)

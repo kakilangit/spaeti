@@ -38,6 +38,16 @@ on:
         type: string
         required: false
         default: wasm
+      clippy-features:
+        description: Feature selection for the pre-release clippy — "default", "none", or a comma list
+        type: string
+        required: false
+        default: default
+      test-feature-sets:
+        description: JSON array of feature sets for the pre-release tests, one run each
+        type: string
+        required: false
+        default: '["default"]'
     outputs:
       version:
         description: The released version (tag without the v prefix)
@@ -136,8 +146,41 @@ jobs:
         with:
           tool: cargo-deny
 
-      - name: Run CI checks
-        run: make ci
+      - name: cargo deny check
+        run: cargo deny check advisories bans licenses sources
+
+      - name: cargo fmt --check
+        run: |
+          if [ -n "${{ inputs.rustfmt-nightly }}" ]; then
+            cargo +${{ inputs.rustfmt-nightly }} fmt --all --check
+          else
+            cargo fmt --all --check
+          fi
+
+      - name: cargo clippy
+        run: |
+          case "${{ inputs.clippy-features }}" in
+            default) FEATURES="" ;;
+            none)    FEATURES="--no-default-features" ;;
+            *)       FEATURES="--features ${{ inputs.clippy-features }}" ;;
+          esac
+          cargo clippy --workspace --all-targets $FEATURES -- -D warnings -W clippy::pedantic
+
+      - name: cargo test (each configured feature set)
+        env:
+          FEATURE_SETS: ${{ inputs.test-feature-sets }}
+        run: |
+          echo "$FEATURE_SETS" | jq -r '.[]' | while read -r set; do
+            case "$set" in
+              default) FEATURES="" ;;
+              none)    FEATURES="--no-default-features" ;;
+              *)       FEATURES="--features $set" ;;
+            esac
+            echo "== cargo test --workspace $FEATURES"
+            cargo test --workspace $FEATURES
+            echo "== cargo test --workspace --doc $FEATURES"
+            cargo test --workspace --doc $FEATURES
+          done
 
   publish:
     name: Publish to crates.io
