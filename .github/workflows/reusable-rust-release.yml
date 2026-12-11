@@ -429,11 +429,23 @@ jobs:
           if [ -z "$PACKAGES" ]; then
             PACKAGES=$(grep -m1 '^name = ' Cargo.toml | sed -E 's/^name = "([^"]+)".*/\1/')
           fi
+          # A freshly published version takes seconds to appear in the
+          # index: poll with a bound instead of failing the release on the
+          # first look.
           for crate in $PACKAGES; do
             echo "Verifying $crate@$VERSION exists on crates.io..."
-            HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -H "User-Agent: spaeti-release-workflow" "https://crates.io/api/v1/crates/$crate/$VERSION")
-            if [ "$HTTP_STATUS" != "200" ]; then
-              echo "$crate@$VERSION not found on crates.io"
+            found=false
+            for attempt in $(seq 1 12); do
+              HTTP_STATUS=$(curl -s -o /dev/null -w "%{http_code}" -H "User-Agent: spaeti-release-workflow" "https://crates.io/api/v1/crates/$crate/$VERSION")
+              if [ "$HTTP_STATUS" = "200" ]; then
+                found=true
+                break
+              fi
+              echo "  not visible yet (attempt $attempt/12, HTTP $HTTP_STATUS), waiting 10s"
+              sleep 10
+            done
+            if [ "$found" != "true" ]; then
+              echo "$crate@$VERSION still not found on crates.io after 2 minutes"
               exit 1
             fi
           done
@@ -445,9 +457,20 @@ jobs:
           VERSION: ${{ needs.check-version.outputs.version }}
         shell: bash
         run: |
-          NPM_VERSION=$(npm view "$NPM_PACKAGE@$VERSION" version 2>/dev/null || echo "")
-          if [ "$NPM_VERSION" != "$VERSION" ]; then
-            echo "$NPM_PACKAGE@$VERSION not found on npm"
+          # Same race as crates.io: the registry answers 404 for a few
+          # seconds after a successful publish.
+          found=false
+          for attempt in $(seq 1 12); do
+            NPM_VERSION=$(npm view "$NPM_PACKAGE@$VERSION" version 2>/dev/null || echo "")
+            if [ "$NPM_VERSION" = "$VERSION" ]; then
+              found=true
+              break
+            fi
+            echo "  not visible yet (attempt $attempt/12), waiting 10s"
+            sleep 10
+          done
+          if [ "$found" != "true" ]; then
+            echo "$NPM_PACKAGE@$VERSION still not found on npm after 2 minutes"
             exit 1
           fi
           echo "$NPM_PACKAGE@$VERSION verified on npm"
