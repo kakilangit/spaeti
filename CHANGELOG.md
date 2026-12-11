@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.2](https://github.com/kakilangit/spaeti/compare/v0.13.1...v0.13.2) (2026-12-11)
+
+
+### Security
+
+* **workflows:** pin the shared actions by commit SHA ([#47](https://github.com/kakilangit/spaeti/issues/47)) ([0e1a146](https://github.com/kakilangit/spaeti/commit/0e1a146035af8832c25fdcf910d453cae47f23af242f77c6fc298e4a05ba8fa2))
+
 ## [0.13.1](https://github.com/kakilangit/spaeti/compare/v0.13.0...v0.13.1) (2026-12-11)
 
 
