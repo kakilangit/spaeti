@@ -244,7 +244,9 @@ jobs:
     runs-on: ${{ fromJSON(inputs.runner) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     needs: [check-version, check-release, test]
-    if: needs.check-release.outputs.release-exists == 'false'
+    # No gate on the GitHub release: release-please creates it when its pull
+    # request is merged, before this workflow runs. Whether a crate needs
+    # publishing is a registry question, answered by the preflight step.
     # id-token: write is what crates.io Trusted Publishing exchanges for a
     # short-lived publish token. The GitHub environment must match the
     # environment registered in the crate's Trusted Publisher config.
