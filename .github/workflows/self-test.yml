@@ -1,0 +1,32 @@
+# spaeti's reusable workflows have no CI of their own: a consumer finds a
+# broken one, and only after it has been tagged. The `gate` input makes the
+# plumbing testable here — this is the same file crabular calls, driven by
+# data, on a push and on a pull request. A caller's gate needs no Rust
+# workspace, so this repository can host it; the house cargo path needs one,
+# and is exercised by the first consumer instead.
+
+name: Self-test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  gate-plumbing:
+    name: Reusable CI, gate as data
+    uses: ./.github/workflows/reusable-rust-ci.yml
+    with:
+      toolchain: "1.100"
+      # Nothing to build here, and nothing to cache: a placeholder gate.
+      use-cache: false
+      timeout-minutes: 5
+      gate: |
+        [
+          {"name": "entry one", "run": "echo \"entry one ran on $(uname -s)\""},
+          {"name": "entry two", "run": "echo \"entry two: $GITHUB_EVENT_NAME\""}
+        ]
