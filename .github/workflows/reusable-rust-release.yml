@@ -288,6 +288,11 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           toolchain: ${{ inputs.toolchain }}
+          # The caller's own commands expect the components a developer has:
+          # `cargo clippy` is a rustup proxy and fails outright without it.
+          # Anything rarer is a gate entry of the caller's own
+          # (`rustup component add llvm-tools`, say).
+          components: clippy,rustfmt
           cache: ${{ inputs.use-cache }}
 
       - name: Install the pinned nightly rustfmt
