@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/kakilangit/spaeti/compare/v0.6.0...v0.7.0) (2026-12-11)
+
+
+### Features
+
+* **release:** npm job runs in the environment the Trusted Publisher names ([#24](https://github.com/kakilangit/spaeti/issues/24)) ([49b3c80](https://github.com/kakilangit/spaeti/commit/49b3c8092d11d7c7775a2385506b798ca4f7e8237f4ce0899ae5dea30177efe3))
+
 ## [0.6.0](https://github.com/kakilangit/spaeti/compare/v0.5.2...v0.6.0) (2026-12-11)
 
 
