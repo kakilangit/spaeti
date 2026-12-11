@@ -74,6 +74,13 @@ on:
         type: string
         required: false
         default: ""
+      release-title:
+        description: >-
+          Title of the GitHub Release; `{version}` becomes the tag without
+          the v prefix, e.g. "Matcha {version}". Empty = "Release {version}".
+        type: string
+        required: false
+        default: ""
       packages:
         description: Space-separated crate names to publish, in dependency order; empty = the root crate only (crate repos only)
         type: string
@@ -359,16 +366,24 @@ jobs:
       - name: Create Release
         env:
           GH_TOKEN: ${{ secrets.release-token || github.token }}
+          RELEASE_TITLE: ${{ inputs.release-title }}
+          TAG_NAME: ${{ github.ref_name }}
+          VERSION: ${{ needs.check-version.outputs.version }}
         shell: bash
         run: |
+          # The caller names its release ("Matcha {version}"); {version}
+          # becomes the tag without the v prefix. Empty keeps the generic
+          # "Release <version>".
+          TITLE="${RELEASE_TITLE//\{version\}/$VERSION}"
+          [[ -z "${TITLE//[[:space:]]/}" ]] && TITLE="Release $VERSION"
           PRERELEASE_FLAG=""
-          if [[ "${{ needs.check-version.outputs.version }}" == *"-"* ]]; then
+          if [[ "$VERSION" == *"-"* ]]; then
             PRERELEASE_FLAG="--prerelease"
           fi
 
-          gh release create "${{ github.ref_name }}" \
+          gh release create "$TAG_NAME" \
             --repo "$RELEASE_REPOSITORY" \
-            --title "Release ${{ needs.check-version.outputs.version }}" \
+            --title "$TITLE" \
             --notes-file changelog.txt \
             $PRERELEASE_FLAG
 

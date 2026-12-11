@@ -218,6 +218,7 @@ jobs:
           {"name": "make release-check", "run": "make release-check TAG=${{ github.ref_name }}"}
         ]
       release-repository: "owner/app"      # empty = this repository
+      release-title: "App {version}"       # {version} = tag without the v; empty = "Release <version>"
       artifacts: |
         [
           {"name": "Linux (x86_64)",    "labels": ["self-hosted", "ci-amd64"],   "run": "make appimage && make deb", "files": "dist/*.AppImage dist/*.deb"},
