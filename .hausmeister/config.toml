@@ -1,0 +1,9 @@
+# How an agent may treat this repository. Keys and defaults: core/config.md in the agentic-engineering package.
+[repo]
+tier = "lab" # shared workflows + docs; consumers gate themselves (a broken workflow fails their CI, not a release)
+default-branch = "main"
+push-default-branch = false
+[deploy]
+# Releases publish at the release-please pull-request merge; only hand-pushed
+# version tags count as a deploy here.
+trigger = ["tag:v*"]
