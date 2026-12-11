@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.12.0](https://github.com/kakilangit/spaeti/compare/v0.11.0...v0.12.0) (2026-12-11)
+
+
+### Features
+
+* **release:** container releases, one manifest merge per image ([#41](https://github.com/kakilangit/spaeti/issues/41)) ([be1348c](https://github.com/kakilangit/spaeti/commit/be1348ca1a66bfb459809cf707b1d2c0d480c4f7289ea0aa74d9b3700f7459d5))
+
 ## [0.11.0](https://github.com/kakilangit/spaeti/compare/v0.10.0...v0.11.0) (2026-12-11)
 
 
