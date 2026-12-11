@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.5.0](https://github.com/kakilangit/spaeti/compare/v0.4.0...v0.5.0) (2026-12-11)
+
+
+### Features
+
+* **workflows:** multi-platform runner matrix, binary/library lockfile policy ([#15](https://github.com/kakilangit/spaeti/issues/15)) ([f120f00](https://github.com/kakilangit/spaeti/commit/f120f00d90a4cc088f3fa3934c03c5780ac29dd4dd20efbdb5990bb1b2184bc5))
+
 ## [0.4.0](https://github.com/kakilangit/spaeti/compare/v0.3.0...v0.4.0) (2026-12-11)
 
 
