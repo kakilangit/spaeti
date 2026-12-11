@@ -1,15 +1,43 @@
 # REUSABLE — called by consumer repositories. Never runs on spaeti events.
 #
 # Every command is spelled out here (not hidden behind `make ci`), so the
-# Actions UI shows exactly what ran. Feature selection is the caller's:
-# crates with mutually exclusive features must never be built with
-# `--all-features`, so each test run names its own feature set.
+# Actions UI shows exactly what ran. Two things are the caller's choice:
+#
+# - Runner: `runner` is a JSON label array — ["ubuntu-latest"] (GitHub-hosted)
+#   or ["self-hosted","ci-arm64"] (your own box). On self-hosted runners leave
+#   `use-cache` false: they carry a persistent cargo home and target dir, so
+#   the GitHub cache only adds upload/download time.
+# - Features: crates with mutually exclusive features must never be built with
+#   --all-features, so every run names its own set.
+#
+# Long-lived self-hosted hosts should also pass `trusted-only: true`: the jobs
+# then skip pull requests from forks, which must never execute code there.
 
 name: Rust CI (reusable)
 
 on:
   workflow_call:
     inputs:
+      runner:
+        description: JSON array of runner labels, e.g. ["ubuntu-latest"] or ["self-hosted","ci-arm64"]
+        type: string
+        required: false
+        default: '["ubuntu-latest"]'
+      timeout-minutes:
+        description: Per-job timeout, so a wedged step is a failure to look at, not a queue
+        type: number
+        required: false
+        default: 20
+      use-cache:
+        description: Enable the GitHub Actions cache — false on self-hosted runners (they keep cargo home/target)
+        type: boolean
+        required: false
+        default: true
+      trusted-only:
+        description: Skip pull requests from forks (set true for self-hosted runners)
+        type: boolean
+        required: false
+        default: false
       toolchain:
         description: The repo's pinned rust toolchain (e.g. "1.100")
         type: string
@@ -41,7 +69,12 @@ on:
 jobs:
   fmt:
     name: cargo fmt --check
-    runs-on: ubuntu-latest
+    if: >-
+      !inputs.trusted-only ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     steps:
@@ -50,7 +83,10 @@ jobs:
 
       - name: Install the pinned nightly rustfmt
         if: inputs.rustfmt-nightly != ''
-        run: rustup toolchain install "${{ inputs.rustfmt-nightly }}" --profile minimal --component rustfmt
+        run: |
+          # Self-hosted runners keep toolchains, so this is a no-op after the
+          # first run; GitHub-hosted ones pay for it once per job.
+          rustup toolchain install "${{ inputs.rustfmt-nightly }}" --profile minimal --component rustfmt
 
       - name: cargo fmt --check
         run: |
@@ -62,7 +98,12 @@ jobs:
 
   audit:
     name: cargo deny check
-    runs-on: ubuntu-latest
+    if: >-
+      !inputs.trusted-only ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     steps:
@@ -74,23 +115,34 @@ jobs:
         with:
           tool: cargo-deny
 
+      - name: Nothing resolves beyond the committed lockfile
+        run: cargo fetch --locked
+
       - name: cargo deny check
         run: cargo deny check advisories bans licenses sources
 
   clippy:
     name: "cargo clippy (features: ${{ inputs.clippy-features }})"
-    runs-on: ubuntu-latest
+    if: >-
+      !inputs.trusted-only ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
 
+      # cache follows the input: on self-hosted runners the persistent cargo
+      # home and target dir already do the job.
       - name: Install Rust toolchain
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           toolchain: ${{ inputs.toolchain }}
           components: clippy
+          cache: ${{ inputs.use-cache }}
 
       - name: cargo clippy
         run: |
@@ -103,7 +155,12 @@ jobs:
 
   test:
     name: "cargo test (features: ${{ matrix.features }})"
-    runs-on: ubuntu-latest
+    if: >-
+      !inputs.trusted-only ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     strategy:
@@ -118,6 +175,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           toolchain: ${{ inputs.toolchain }}
+          cache: ${{ inputs.use-cache }}
 
       - name: cargo test
         run: |
@@ -130,7 +188,12 @@ jobs:
 
   doc:
     name: cargo test --doc
-    runs-on: ubuntu-latest
+    if: >-
+      !inputs.trusted-only ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     steps:
@@ -141,20 +204,26 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           toolchain: ${{ inputs.toolchain }}
+          cache: ${{ inputs.use-cache }}
 
       - name: cargo test --doc
         run: |
           case "${{ inputs.clippy-features }}" in
             default) FEATURES="" ;;
             none)    FEATURES="--no-default-features" ;;
-            *)       FEATURES="--features ${{ inputs.clippy-features }}" ;;
+            *)      FEATURES="--features ${{ inputs.clippy-features }}" ;;
           esac
           cargo test --workspace --doc $FEATURES
 
   examples:
     name: cargo run --example
-    if: inputs.examples != ''
-    runs-on: ubuntu-latest
+    if: >-
+      inputs.examples != '' &&
+      (!inputs.trusted-only ||
+      github.event_name == 'push' ||
+      (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false))
+    runs-on: ${{ fromJSON(inputs.runner) }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
     env:
@@ -167,6 +236,7 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           toolchain: ${{ inputs.toolchain }}
+          cache: ${{ inputs.use-cache }}
 
       - name: Run each example
         run: |

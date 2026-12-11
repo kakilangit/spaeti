@@ -29,9 +29,34 @@ Feature selection is the caller's:
 
 | Input | Meaning |
 |---|---|
+| `runner` | JSON label array: `["ubuntu-latest"]`, `["self-hosted","ci-arm64"]`, or several labels |
+| `use-cache` | `true` on GitHub-hosted runners; `false` on self-hosted (they keep cargo home and target) |
+| `trusted-only` | `true` on self-hosted runners: skip pull requests from forks |
+| `timeout-minutes` | Per-job timeout, so a wedged step fails instead of queueing forever |
 | `clippy-features` | `default`, `none` (`--no-default-features`), or a comma list |
 | `test-feature-sets` | JSON array, one parallel test run per entry; `["default", "none", "serde,json"]` |
 | `examples` | Space-separated example names to run; empty skips the job |
+
+### Self-hosted runners
+
+A self-hosted runner carries its own rustup, cargo home and target dir, so the
+GitHub cache only costs upload/download time there:
+
+```yaml
+jobs:
+  ci:
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.2.0
+    with:
+      runner: '["self-hosted", "ci-arm64"]'
+      use-cache: false          # nothing to download, nothing to upload
+      trusted-only: true        # long-lived hosts never run fork pull requests
+      timeout-minutes: 10
+      toolchain: "1.100"
+```
+
+To run the same gate on several runners, call the workflow once per label set
+in a matrix job — the labels are the caller's, so a Mac and a Linux box can
+each run the same file.
 
 ```yaml
 jobs:
