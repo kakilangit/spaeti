@@ -33,6 +33,7 @@ Feature selection is the caller's:
 | `use-cache` | `true` on GitHub-hosted runners; `false` on self-hosted (they keep cargo home and target) |
 | `trusted-only` | `true` on self-hosted runners: skip pull requests from forks |
 | `timeout-minutes` | Per-job timeout, so a wedged step fails instead of queueing forever |
+| `fetch-locked` | `true` where Cargo.lock is committed (applications); leave `false` for libraries that ignore it |
 | `clippy-features` | `default`, `none` (`--no-default-features`), or a comma list |
 | `test-feature-sets` | JSON array, one parallel test run per entry; `["default", "none", "serde,json"]` |
 | `examples` | Space-separated example names to run; empty skips the job |
