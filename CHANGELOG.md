@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0](https://github.com/kakilangit/spaeti/compare/v0.10.0...v0.11.0) (2026-12-11)
+
+
+### Features
+
+* **release:** name the release with the caller's release-title ([#40](https://github.com/kakilangit/spaeti/issues/40)) ([e712590](https://github.com/kakilangit/spaeti/commit/e7125905731647b2947b9155888f5e161819744dca59f9ee04d8360219c683f7))
+* **release:** put the caller's signing secrets in artifact runs ([#38](https://github.com/kakilangit/spaeti/issues/38)) ([76e63b0](https://github.com/kakilangit/spaeti/commit/76e63b0ee0a594293325f05cae9378ee00bcdc00b4af737e0bd5a7ed20eeea70))
+
 ## [0.10.0](https://github.com/kakilangit/spaeti/compare/v0.9.0...v0.10.0) (2026-12-11)
 
 
