@@ -1,3 +1,4 @@
+# REUSABLE — called by consumer repositories. Never runs on spaeti events.
 name: Rust CI (reusable)
 
 # Called by consumer repositories; never runs on spaeti's own pushes.
