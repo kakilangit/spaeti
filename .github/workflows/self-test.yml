@@ -28,5 +28,6 @@ jobs:
       gate: |
         [
           {"name": "entry one", "run": "echo \"entry one ran on $(uname -s)\""},
-          {"name": "entry two", "run": "echo \"entry two: $GITHUB_EVENT_NAME\""}
+          {"name": "entry two", "run": "echo \"entry two: $GITHUB_EVENT_NAME\""},
+          {"name": "toolchain components", "run": "cargo clippy --version"}
         ]

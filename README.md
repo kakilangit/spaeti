@@ -97,9 +97,16 @@ script are all just entries — none of them becomes another input of this
 workflow. Entries run on every platform: two platforms and eight entries is
 sixteen jobs, all visible.
 
-This repository tests that plumbing on itself, with a two-entry placeholder
-gate in `.github/workflows/self-test.yml`. The house cargo path needs a Rust
-workspace and is exercised by the first consumer instead.
+Each entry job installs the caller's `toolchain` with the `clippy` and
+`rustfmt` components — `cargo clippy` is a rustup proxy and fails outright
+without its component. Anything rarer belongs in an entry of the caller's own
+(`{"name": "llvm-tools", "run": "rustup component add llvm-tools"}`).
+
+This repository tests that plumbing on itself, with a placeholder gate in
+`.github/workflows/self-test.yml` — two plain entries and a `cargo clippy
+--version` one, which is what caught the missing component on 2026-12-11. The
+house cargo path needs a Rust workspace and is exercised by the first consumer
+instead.
 
 ### Multi-platform
 
