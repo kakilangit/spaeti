@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.1](https://github.com/kakilangit/spaeti/compare/v0.7.0...v0.7.1) (2026-12-11)
+
+
+### Bug Fixes
+
+* **release:** poll the registries instead of failing on the first look ([#26](https://github.com/kakilangit/spaeti/issues/26)) ([530e3ba](https://github.com/kakilangit/spaeti/commit/530e3ba6dce6ed06d58d1c7baa4448507d1083f90b10b30acb047759d28748cc))
+
 ## [0.7.0](https://github.com/kakilangit/spaeti/compare/v0.6.0...v0.7.0) (2026-12-11)
 
 
