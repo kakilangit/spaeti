@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.2](https://github.com/kakilangit/spaeti/compare/v0.7.1...v0.7.2) (2026-12-11)
+
+
+### Bug Fixes
+
+* **release:** publish to crates.io even when the GitHub release already exists ([#28](https://github.com/kakilangit/spaeti/issues/28)) ([39935c3](https://github.com/kakilangit/spaeti/commit/39935c349d5d045bed3b3951e1d8a0c6e98cf17a22c844f86185d2db6e12d155))
+
 ## [0.7.1](https://github.com/kakilangit/spaeti/compare/v0.7.0...v0.7.1) (2026-12-11)
 
 
