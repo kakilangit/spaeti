@@ -715,10 +715,15 @@ jobs:
       needs.gate.result == 'success' &&
       needs.plan-images.result == 'success'
     # packages: write is what the entry's push-by-digest needs; the caller
-    # caps it by what it granted on the calling job.
+    # caps it by what it granted on the calling job. GITHUB_TOKEN is the
+    # caller's token with exactly those permissions: the entry's login is
+    # `docker login ghcr.io --username $GITHUB_ACTOR --password-stdin
+    # <<< $GITHUB_TOKEN`.
     permissions:
       contents: read
       packages: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
     strategy:
       fail-fast: false
       matrix:
