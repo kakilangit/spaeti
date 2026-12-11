@@ -1,19 +1,16 @@
 # REUSABLE — called by consumer repositories on their version tags.
 name: Rust Release (reusable)
 
-# Called by consumer repositories on a version tag push; never runs on
+# Called by consumer repositories on their version tag push; never runs on
 # spaeti's own pushes. The caller grants `id-token: write` (crates.io
 # Trusted Publishing) and `contents: write` (the GitHub Release), and passes
 # `secrets: inherit` so the npm token reaches the npm job when used.
 #
-# Two shapes, one interface, as in the CI workflow:
-#
-# - Default (`gate: '[]'`): the house pre-release gate (deny, fmt, clippy, the
-#   tests) and a per-crate publish loop that skips what the registry has.
-# - `gate` set: the caller's own gate entries, one job each, the same shape as
-#   in the CI workflow; plus `publish-command` when the caller's own target
-#   owns the publish order and feature set (a Makefile target, say). The
-#   registry preflight and the OIDC token exchange stay here either way.
+# The pre-release gate is the repository's own, as in the CI workflow: `gate`
+# is required, one job per entry. spaeti keeps the parts a release needs and a
+# repository should not copy: the version check, the registry preflight, the
+# OIDC token exchange, the publish loop (or the caller's own publish command)
+# and the npm job.
 
 on:
   workflow_call:
@@ -23,13 +20,6 @@ on:
         type: string
         required: false
         default: '["ubuntu-latest"]'
-      crate-kind:
-        description: >-
-          "binary" commits Cargo.lock and builds --locked (reproducible
-          releases); "library" ignores the lockfile and never passes --locked.
-        type: string
-        required: false
-        default: library
       use-cache:
         description: Enable the GitHub Actions cache — false on self-hosted runners (they keep cargo home/target)
         type: boolean
@@ -85,24 +75,13 @@ on:
         type: string
         required: false
         default: wasm
-      clippy-features:
-        description: Feature selection for the pre-release clippy — "default", "none", or a comma list
-        type: string
-        required: false
-        default: default
-      test-feature-sets:
-        description: JSON array of feature sets for the pre-release tests, one run each
-        type: string
-        required: false
-        default: '["default"]'
       gate:
         description: >-
           JSON array of the caller's own pre-release gate steps, one job each,
           named after the entry: [{"name":"make ci","run":"make fetch && make ci"}].
-          Empty (the default) runs the house gate: deny, fmt, clippy, tests.
+          Required: this workflow runs no check of its own.
         type: string
-        required: false
-        default: "[]"
+        required: true
       publish-command:
         description: >-
           Command that publishes the crates when the caller's own target owns
@@ -191,86 +170,8 @@ jobs:
             echo "release-exists=false" >> $GITHUB_OUTPUT
           fi
 
-  test:
-    name: Test Before Release
-    runs-on: ${{ fromJSON(inputs.runner) }}
-    timeout-minutes: ${{ inputs.timeout-minutes }}
-    permissions:
-      contents: read
-    needs: check-version
-    # The house path. A caller that passes its own `gate` gets that job
-    # instead, so exactly one of the two runs.
-    if: inputs.gate == '[]'
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v7
-
-      - name: Install Rust toolchain
-        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
-        with:
-          toolchain: ${{ inputs.toolchain }}
-          cache: ${{ inputs.use-cache }}
-          components: rustfmt,clippy
-
-      - name: Install the pinned nightly rustfmt
-        if: inputs.rustfmt-nightly != ''
-        shell: bash
-        run: rustup toolchain install "${{ inputs.rustfmt-nightly }}" --profile minimal --component rustfmt
-
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
-        with:
-          tool: cargo-deny
-
-      - name: cargo deny check
-        shell: bash
-        run: cargo deny check advisories bans licenses sources
-
-      - name: cargo fmt --check
-        shell: bash
-        run: |
-          if [ -n "${{ inputs.rustfmt-nightly }}" ]; then
-            cargo +${{ inputs.rustfmt-nightly }} fmt --all --check
-          else
-            cargo fmt --all --check
-          fi
-
-      - name: cargo clippy
-        shell: bash
-        run: |
-          case "${{ inputs.clippy-features }}" in
-            default) FEATURES="" ;;
-            none)    FEATURES="--no-default-features" ;;
-            *)       FEATURES="--features ${{ inputs.clippy-features }}" ;;
-          esac
-          LOCKED=""
-          if [ "${{ inputs.crate-kind }}" = "binary" ]; then LOCKED="--locked"; fi
-          cargo clippy --workspace --all-targets $FEATURES $LOCKED -- -D warnings -W clippy::pedantic
-
-      - name: cargo test (each configured feature set)
-        shell: bash
-        env:
-          FEATURE_SETS: ${{ inputs.test-feature-sets }}
-        run: |
-          LOCKED=""
-          if [ "${{ inputs.crate-kind }}" = "binary" ]; then LOCKED="--locked"; fi
-          echo "$FEATURE_SETS" | jq -r '.[]' | while read -r set; do
-            case "$set" in
-              default) FEATURES="" ;;
-              none)    FEATURES="--no-default-features" ;;
-              *)       FEATURES="--features $set" ;;
-            esac
-            echo "== cargo test --workspace $FEATURES $LOCKED"
-            cargo test --workspace $FEATURES $LOCKED
-            echo "== cargo test --workspace --doc $FEATURES $LOCKED"
-            cargo test --workspace --doc $FEATURES $LOCKED
-          done
-
   gate:
     name: "${{ matrix.gate.name }}"
-    # One job per entry, as in the CI workflow. The placeholder keeps the
-    # matrix non-empty: GitHub rejects an empty one before it reads `if`.
-    if: inputs.gate != '[]'
     runs-on: ${{ fromJSON(inputs.runner) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
@@ -279,7 +180,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gate: ${{ fromJSON(inputs.gate == '[]' && '[{"name":"gate","run":"true"}]' || inputs.gate) }}
+        gate: ${{ fromJSON(inputs.gate) }}
     steps:
       - name: Checkout code
         uses: actions/checkout@v7
@@ -311,11 +212,7 @@ jobs:
       needed: ${{ steps.check.outputs.needed }}
     runs-on: ${{ fromJSON(inputs.runner) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    needs: [check-version, check-release, test, gate]
-    # `test` and `gate` are mutually exclusive, so one of them is always
-    # skipped: always() keeps publish reachable and !failure() still stops it
-    # when the one that did run failed.
-    if: ${{ always() && !failure() && !cancelled() }}
+    needs: [check-version, check-release, gate]
     # No gate on the GitHub release: release-please creates it when its pull
     # request is merged, before this workflow runs. Whether a crate needs
     # publishing is a registry question, answered by the preflight step.
@@ -428,11 +325,10 @@ jobs:
     name: Publish ${{ inputs.npm-package }} to npm
     runs-on: ${{ fromJSON(inputs.runner) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    # Depends on the tests, not on crates.io: the npm package is a separate
-    # artifact, and a rejected crates.io publish must not strand it. `gate`
-    # and `test` are mutually exclusive, hence the same always() pattern.
-    needs: [check-version, test, gate]
-    if: ${{ inputs.npm-package != '' && always() && !failure() && !cancelled() }}
+    # Depends on the gate, not on crates.io: the npm package is a separate
+    # artifact, and a rejected crates.io publish must not strand it.
+    needs: [check-version, gate]
+    if: inputs.npm-package != ''
     # id-token: write is what npm Trusted Publishing exchanges for a
     # short-lived publish credential — no long-lived token in the repository.
     # The environment must match the one in the npm Trusted Publisher config.
@@ -491,12 +387,12 @@ jobs:
     name: Create GitHub Release
     runs-on: ${{ fromJSON(inputs.runner) }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    needs: [check-version, check-release, test, gate, publish, npm]
+    needs: [check-version, check-release, gate, publish, npm]
     if: |
       always() &&
       needs.check-release.outputs.release-exists == 'false' &&
       needs.check-release.result == 'success' &&
-      (needs.test.result == 'success' || needs.gate.result == 'success') &&
+      needs.gate.result == 'success' &&
       needs.publish.result == 'success' &&
       (needs.npm.result == 'success' || needs.npm.result == 'skipped')
     permissions:
