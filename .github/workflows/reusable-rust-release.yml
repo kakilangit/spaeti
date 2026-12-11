@@ -86,7 +86,8 @@ on:
           "image":"ghcr.io/example/web","run":"make image-web"}]. The run
           pushes its platform images by digest and leaves one empty file per
           pushed image in digests/ of the checkout, named with the bare
-          digest hex; the registry login is inside the run. spaeti merges one
+          digest hex; the registry login is inside the run, using the
+          $GITHUB_TOKEN the job puts in the environment. spaeti merges one
           manifest list per unique image, tagged with the released version.
           Empty = no container jobs.
         type: string
