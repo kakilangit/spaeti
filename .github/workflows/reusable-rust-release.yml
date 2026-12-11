@@ -55,6 +55,14 @@ on:
         type: string
         required: false
         default: ""
+      npm-environment:
+        description: >-
+          GitHub environment the npm Trusted Publisher config expects. npm
+          validates this claim when its config names an environment; keep the
+          two identical.
+        type: string
+        required: false
+        default: release
       npm-auth:
         description: >-
           "oidc" (default) uses npm Trusted Publishing — no token, provenance
@@ -340,6 +348,8 @@ jobs:
     if: inputs.npm-package != ''
     # id-token: write is what npm Trusted Publishing exchanges for a
     # short-lived publish credential — no long-lived token in the repository.
+    # The environment must match the one in the npm Trusted Publisher config.
+    environment: ${{ inputs.npm-environment }}
     permissions:
       id-token: write
       contents: read
