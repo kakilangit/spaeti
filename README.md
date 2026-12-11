@@ -118,6 +118,7 @@ jobs:
       crates-environment: "release"        # must match the environment in the crate's Trusted Publisher config
       npm-package: ""                      # empty = skip npm
       npm-crate-path: ""                   # the wasm crate directory, when publishing to npm
+      npm-auth: "oidc"                     # or "token" (legacy NPM_TOKEN)
       clippy-features: "default"
       test-feature-sets: '["default"]'
     secrets: inherit                       # NPM_TOKEN, when publishing to npm
@@ -125,6 +126,12 @@ jobs:
       contents: write                      # the GitHub Release
       id-token: write                      # crates.io Trusted Publishing
 ```
+
+npm publishing defaults to **Trusted Publishing** (OIDC): register a Trusted
+Publisher on npmjs.com (repository, workflow filename, optional environment,
+and *allow `npm publish`*), grant `id-token: write` — the job already does —
+and no `NPM_TOKEN` is needed. npm generates provenance automatically. Set
+`npm-auth: "token"` only for accounts without Trusted Publishing.
 
 The publish job runs in the GitHub environment named by `crates-environment`;
 that exact environment must be registered in the crate's Trusted Publisher
