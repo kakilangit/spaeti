@@ -19,18 +19,30 @@ the release pull request tags `vX.Y.Z` and re-points the moving major tag
 
 ### `.github/workflows/reusable-rust-ci.yml`
 
-Runs the house Rust gate on the caller's repository: `make audit`,
-`make fmt-check`, `make clippy`, `make test`, `make test-doc`, `make examples`
-(the repo's Makefile is the single entry point, per the house rules).
+Runs the house Rust gate as six explicit jobs — `cargo fmt --check`,
+`cargo deny check`, `cargo clippy`, `cargo test` (one run per configured
+feature set), `cargo test --doc`, and the examples. Every command is visible
+in the Actions UI; nothing hides behind a Makefile target, and nothing ever
+uses `--all-features` (crates with mutually exclusive features would break).
+
+Feature selection is the caller's:
+
+| Input | Meaning |
+|---|---|
+| `clippy-features` | `default`, `none` (`--no-default-features`), or a comma list |
+| `test-feature-sets` | JSON array, one parallel test run per entry; `["default", "none", "serde,json"]` |
+| `examples` | Space-separated example names to run; empty skips the job |
 
 ```yaml
 jobs:
   ci:
     uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0
     with:
-      toolchain: "1.100"                  # the repo's pinned rust toolchain
-      rustfmt-nightly: "nightly-2026-12-04" # only if make fmt-check needs a pinned nightly
-    secrets: inherit                      # cargo-deny installs from an action, no secrets needed
+      toolchain: "1.100"                    # the repo's pinned rust toolchain
+      rustfmt-nightly: "nightly-2026-12-04" # when rustfmt.toml has unstable options
+      clippy-features: "default"
+      test-feature-sets: '["default"]'
+      examples: "table"                      # or "" to skip
 ```
 
 ### `.github/workflows/reusable-rust-release.yml`
@@ -50,6 +62,8 @@ jobs:
       crates-environment: "release"        # must match the environment in the crate's Trusted Publisher config
       npm-package: ""                      # empty = skip npm
       npm-crate-path: ""                   # the wasm crate directory, when publishing to npm
+      clippy-features: "default"
+      test-feature-sets: '["default"]'
     secrets: inherit                       # NPM_TOKEN, when publishing to npm
     permissions:
       contents: write                      # the GitHub Release

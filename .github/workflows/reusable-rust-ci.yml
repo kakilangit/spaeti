@@ -1,26 +1,84 @@
 # REUSABLE — called by consumer repositories. Never runs on spaeti events.
-name: Rust CI (reusable)
+#
+# Every command is spelled out here (not hidden behind `make ci`), so the
+# Actions UI shows exactly what ran. Feature selection is the caller's:
+# crates with mutually exclusive features must never be built with
+# `--all-features`, so each test run names its own feature set.
 
-# Called by consumer repositories; never runs on spaeti's own pushes.
-# The caller's repository owns the Makefile — every step below runs through
-# it (house rule: Make is the single entry point).
+name: Rust CI (reusable)
 
 on:
   workflow_call:
     inputs:
       toolchain:
-        description: The repo's pinned rust toolchain (e.g. "1.100"); clippy and test run through it
+        description: The repo's pinned rust toolchain (e.g. "1.100")
         type: string
         required: true
       rustfmt-nightly:
-        description: Pinned nightly with rustfmt for `make fmt-check` (e.g. "nightly-2026-12-04"); empty = not needed
+        description: Pinned nightly carrying rustfmt (e.g. "nightly-2026-12-04"); empty = stable rustfmt
+        type: string
+        required: false
+        default: ""
+      clippy-features:
+        description: Feature selection for clippy — "default", "none", or a comma list
+        type: string
+        required: false
+        default: default
+      test-feature-sets:
+        description: >-
+          JSON array, one entry per parallel test run. An entry is "default"
+          (plain build), "none" (--no-default-features), or a comma list of
+          features. Example: ["default", "none", "serde,json"].
+        type: string
+        required: false
+        default: '["default"]'
+      examples:
+        description: Space-separated example names to run (each `cargo run --example NAME`); empty = skip
         type: string
         required: false
         default: ""
 
 jobs:
-  ci:
-    name: make ci
+  fmt:
+    name: cargo fmt --check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install the pinned nightly rustfmt
+        if: inputs.rustfmt-nightly != ''
+        run: rustup toolchain install "${{ inputs.rustfmt-nightly }}" --profile minimal --component rustfmt
+
+      - name: cargo fmt --check
+        run: |
+          if [ -n "${{ inputs.rustfmt-nightly }}" ]; then
+            cargo +${{ inputs.rustfmt-nightly }} fmt --all --check
+          else
+            cargo fmt --all --check
+          fi
+
+  audit:
+    name: cargo deny check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install cargo-deny
+        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
+        with:
+          tool: cargo-deny
+
+      - name: cargo deny check
+        run: cargo deny check advisories bans licenses sources
+
+  clippy:
+    name: "cargo clippy (features: ${{ inputs.clippy-features }})"
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -32,33 +90,87 @@ jobs:
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
           toolchain: ${{ inputs.toolchain }}
-          components: rustfmt,clippy
+          components: clippy
 
-      # The build stays on the toolchain above; only the formatter needs the
-      # pinned nightly, when the repo's Makefile names one.
-      - name: Install the pinned nightly rustfmt
-        if: inputs.rustfmt-nightly != ''
-        run: rustup toolchain install "${{ inputs.rustfmt-nightly }}" --profile minimal --component rustfmt
+      - name: cargo clippy
+        run: |
+          case "${{ inputs.clippy-features }}" in
+            default) FEATURES="" ;;
+            none)    FEATURES="--no-default-features" ;;
+            *)       FEATURES="--features ${{ inputs.clippy-features }}" ;;
+          esac
+          cargo clippy --workspace --all-targets $FEATURES -- -D warnings -W clippy::pedantic
 
-      - name: Install cargo-deny
-        uses: taiki-e/install-action@b1bff72f9b577aab3eca17ec2d85fb5926c2c457 # v2
+  test:
+    name: "cargo test (features: ${{ matrix.features }})"
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        features: ${{ fromJSON(inputs.test-feature-sets) }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
         with:
-          tool: cargo-deny
+          toolchain: ${{ inputs.toolchain }}
 
-      - name: Supply-chain audit
-        run: make audit
+      - name: cargo test
+        run: |
+          case "${{ matrix.features }}" in
+            default) FEATURES="" ;;
+            none)    FEATURES="--no-default-features" ;;
+            *)       FEATURES="--features ${{ matrix.features }}" ;;
+          esac
+          cargo test --workspace $FEATURES
 
-      - name: Check formatting
-        run: make fmt-check
+  doc:
+    name: cargo test --doc
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
 
-      - name: Run clippy
-        run: make clippy
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: ${{ inputs.toolchain }}
 
-      - name: Run tests
-        run: make test
+      - name: cargo test --doc
+        run: |
+          case "${{ inputs.clippy-features }}" in
+            default) FEATURES="" ;;
+            none)    FEATURES="--no-default-features" ;;
+            *)       FEATURES="--features ${{ inputs.clippy-features }}" ;;
+          esac
+          cargo test --workspace --doc $FEATURES
 
-      - name: Run doc tests
-        run: make test-doc
+  examples:
+    name: cargo run --example
+    if: inputs.examples != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      EXAMPLES: ${{ inputs.examples }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
 
-      - name: Run examples
-        run: make examples
+      - name: Install Rust toolchain
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: ${{ inputs.toolchain }}
+
+      - name: Run each example
+        run: |
+          for example in $EXAMPLES; do
+            echo "== cargo run --example $example"
+            cargo run --example "$example"
+          done
