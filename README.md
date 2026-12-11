@@ -14,8 +14,8 @@ The neighborhood Spätkauf for your codebase. Grab a reusable workflow, a Rust c
 
 Both are `workflow_call`-only: they run when a consumer's workflow calls them,
 never on spaeti's own pushes. Versions are managed by release-please: merging
-the release pull request tags `vX.Y.Z` and re-points the moving major tag
-(`v1`) — pin consumers to the moving major tag (`@v0` while pre-1.0).
+the release pull request tags `vX.Y.Z`. Consumers pin the exact tag
+(`@v0.1.0`) and bump it deliberately — no moving major tag.
 
 ### `.github/workflows/reusable-rust-ci.yml`
 
@@ -36,7 +36,7 @@ Feature selection is the caller's:
 ```yaml
 jobs:
   ci:
-    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-ci.yml@v0.1.0
     with:
       toolchain: "1.100"                    # the repo's pinned rust toolchain
       rustfmt-nightly: "nightly-2026-12-04" # when rustfmt.toml has unstable options
@@ -55,7 +55,7 @@ GitHub Release.
 ```yaml
 jobs:
   release:
-    uses: kakilangit/spaeti/.github/workflows/reusable-rust-release.yml@v0
+    uses: kakilangit/spaeti/.github/workflows/reusable-rust-release.yml@v0.1.0
     with:
       toolchain: "1.100"
       packages: "crate-a crate-b"          # space-separated, in publish order; empty = root crate
