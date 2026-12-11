@@ -710,7 +710,6 @@ jobs:
     # build pushes by digest, tagged by nobody.
     if: |
       always() &&
-      inputs.images != '' &&
       needs.check-version.result == 'success' &&
       needs.check-release.result == 'success' &&
       needs.gate.result == 'success' &&
@@ -739,6 +738,7 @@ jobs:
       - name: Collect the pushed digests
         env:
           IMAGE: ${{ matrix.image-entry.image }}
+          ENTRY_NAME: ${{ matrix.image-entry.name }}
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/digests"
@@ -766,8 +766,9 @@ jobs:
           # names, not the image names, keep the artifacts apart.
           printf '%s\n' "$IMAGE" > "$RUNNER_TEMP/digests/image.txt"
           # Artifact names admit letters, digits, dashes and underscores
-          # only: the entry name — unique per matrix — becomes one.
-          SLUG=$(printf '%s' "${{ matrix.image-entry.name }}" | tr -c 'a-zA-Z0-9' '-' | sed 's/-\{2,\}/-/g; s/^-//; s/-$//')
+          # only: the entry name — unique per matrix, checked in
+          # plan-images — becomes one.
+          SLUG=$(printf '%s' "$ENTRY_NAME" | tr -c 'a-zA-Z0-9' '-' | sed 's/-\{2,\}/-/g; s/^-//; s/-$//')
           echo "slug=$SLUG" >> "$GITHUB_ENV"
 
       - name: Upload the digests for the merge

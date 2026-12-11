@@ -42,6 +42,9 @@ jobs:
   # because github.token writes only there; its tags are per-branch and
   # mutable, so every run overwrites the last.
   images-plumbing:
+    # A fork pull request carries a read-only token: nothing to push with.
+    # Same-repo pull requests and pushes self-test with write.
+    if: github.event_name == 'push' || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.fork == false)
     name: Reusable images, digests and merge
     permissions:
       contents: read
@@ -62,6 +65,6 @@ jobs:
         ]
       images: |
         [
-          {"name": "test (one)", "labels": ["ubuntu-latest"], "image": "ghcr.io/kakilangit/spaeti/self-test-images", "run": "mkdir -p digests ctx && echo payload-one-$GITHUB_RUN_ID > ctx/payload && echo FROM scratch > ctx/Dockerfile && echo 'COPY payload /payload' >> ctx/Dockerfile && docker buildx create --use > /dev/null && docker login ghcr.io --username $GITHUB_ACTOR --password-stdin <<< $GITHUB_TOKEN && docker buildx build --platform linux/amd64 --file ctx/Dockerfile --output type=image,name=ghcr.io/kakilangit/spaeti/self-test-images,push-by-digest=true,name-canonical=true,push=true --metadata-file meta.json ctx && digest=$(jq -r --arg k containerimage.digest '.[$k]' meta.json) && touch digests/${digest#sha256:}"},
-          {"name": "test (two)", "labels": ["ubuntu-latest"], "image": "ghcr.io/kakilangit/spaeti/self-test-images", "run": "mkdir -p digests ctx && echo payload-two-$GITHUB_RUN_ID > ctx/payload && echo FROM scratch > ctx/Dockerfile && echo 'COPY payload /payload' >> ctx/Dockerfile && docker buildx create --use > /dev/null && docker login ghcr.io --username $GITHUB_ACTOR --password-stdin <<< $GITHUB_TOKEN && docker buildx build --platform linux/amd64 --file ctx/Dockerfile --output type=image,name=ghcr.io/kakilangit/spaeti/self-test-images,push-by-digest=true,name-canonical=true,push=true --metadata-file meta.json ctx && digest=$(jq -r --arg k containerimage.digest '.[$k]' meta.json) && touch digests/${digest#sha256:}"}
+          {"name": "test (one)", "labels": ["ubuntu-latest"], "image": "ghcr.io/${{ github.repository }}/self-test-images", "run": "mkdir -p digests ctx && echo payload-one-$GITHUB_RUN_ID > ctx/payload && echo FROM scratch > ctx/Dockerfile && echo 'COPY payload /payload' >> ctx/Dockerfile && docker buildx create --use > /dev/null && docker login ghcr.io --username $GITHUB_ACTOR --password-stdin <<< $GITHUB_TOKEN && docker buildx build --platform linux/amd64 --file ctx/Dockerfile --output type=image,name=ghcr.io/$GITHUB_REPOSITORY/self-test-images,push-by-digest=true,name-canonical=true,push=true --metadata-file meta.json ctx && digest=$(jq -r --arg k containerimage.digest '.[$k]' meta.json) && touch digests/${digest#sha256:}"},
+          {"name": "test (two)", "labels": ["ubuntu-latest"], "image": "ghcr.io/${{ github.repository }}/self-test-images", "run": "mkdir -p digests ctx && echo payload-two-$GITHUB_RUN_ID > ctx/payload && echo FROM scratch > ctx/Dockerfile && echo 'COPY payload /payload' >> ctx/Dockerfile && docker buildx create --use > /dev/null && docker login ghcr.io --username $GITHUB_ACTOR --password-stdin <<< $GITHUB_TOKEN && docker buildx build --platform linux/amd64 --file ctx/Dockerfile --output type=image,name=ghcr.io/$GITHUB_REPOSITORY/self-test-images,push-by-digest=true,name-canonical=true,push=true --metadata-file meta.json ctx && digest=$(jq -r --arg k containerimage.digest '.[$k]' meta.json) && touch digests/${digest#sha256:}"}
         ]
