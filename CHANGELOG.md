@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/kakilangit/spaeti/compare/v0.3.0...v0.4.0) (2026-12-11)
+
+
+### Features
+
+* **workflows:** make the locked-fetch step opt-in (not every repo commits Cargo.lock) ([#13](https://github.com/kakilangit/spaeti/issues/13)) ([bd4e649](https://github.com/kakilangit/spaeti/commit/bd4e64911159a7a86a71f650b569eb8f19c7c6a99be908f5f1c3ea2f58c60b77))
+
 ## [0.3.0](https://github.com/kakilangit/spaeti/compare/v0.2.0...v0.3.0) (2026-12-11)
 
 
