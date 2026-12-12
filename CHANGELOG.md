@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.4](https://github.com/kakilangit/spaeti/compare/v0.13.3...v0.13.4) (2026-12-12)
+
+
+### Bug Fixes
+
+* **release:** let an app repository release without id-token or packages permission ([#52](https://github.com/kakilangit/spaeti/issues/52)) ([16d9499](https://github.com/kakilangit/spaeti/commit/16d9499572dfa2183f50444d2b60b6bc0e716933b74bd1983119bb007802225b))
+
 ## [0.13.3](https://github.com/kakilangit/spaeti/compare/v0.13.2...v0.13.3) (2026-12-12)
 
 
