@@ -7,6 +7,7 @@ The neighborhood Spätkauf for your codebase. Grab a reusable workflow, a Rust c
 |---|---|
 | `.github/workflows/reusable-*.yml` | Reusable workflows (`workflow_call`), consumed by other repositories |
 | `.github/workflows/*.yml` (rest) | spaeti's own runners: release-please, the PR-title check, and the self-test that calls our own reusable CI with a data gate |
+| `runners/` | Scripts for self-hosted runner hosts |
 | `crates/` | Shared Rust crates (workspace members or standalone) — nothing published yet |
 | `skills/` | Shared AI agent skills — nothing here yet |
 
@@ -255,6 +256,22 @@ environment here and on npmjs.com must be the same value.
 The publish job runs in the GitHub environment named by `crates-environment`;
 that exact environment must be registered in the crate's Trusted Publisher
 config on crates.io (Settings → Trusted Publishers).
+
+## Self-hosted runner hosts
+
+### `runners/cleanup/`
+
+Keeps a runner host from filling its disk: `make dry-run`, then `make install`
+on the host (systemd timers on Linux, the runner user's crontab on macOS).
+`sh test.sh` checks it against a fake runner; the self-test runs it on Linux
+and macOS.
+
+One rule matters if you write your own: never delete single files by age inside
+`registry/src` or a target dir. cargo unpacks crates with a 2006 mtime, so
+`find -mtime +30 -delete` empties a crate fetched a minute ago and leaves its
+`.cargo-ok` marker, and every later build fails with `failed to find <crate> in
+path source`. Remove the whole directory; the script also repairs crates that
+were already emptied.
 
 ## Adding a shared crate or skill
 
