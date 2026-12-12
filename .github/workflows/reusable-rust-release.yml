@@ -3,8 +3,8 @@ name: Rust Release (reusable)
 
 # Called by consumer repositories on their version tag push; never runs on
 # spaeti's own pushes. The caller grants `contents: write` (the GitHub
-# Release and its assets) and `id-token: write` (crates.io Trusted
-# Publishing), and passes `secrets: inherit` so the caller's release token
+# Release and its assets), adds `id-token: write` to publish to crates.io or
+# npm (Trusted Publishing) and `packages: write` for images, and passes `secrets: inherit` so the caller's release token
 # reaches the job that needs it.
 #
 # Two shapes share this workflow. A crate repo passes `packages` (or its own
@@ -432,7 +432,7 @@ jobs:
     # short-lived publish token. The caller grants it: a job here that asked for
     # it would make every caller grant it, app repositories too. The job holds
     # the caller's whole token, so its checkout keeps none. The GitHub
-    # environment registered in the crate's Trusted Publisher config.
+    # environment must match the one registered in the crate's Trusted Publisher config.
     environment: ${{ inputs.crates-environment }}
     steps:
       - name: Checkout code
