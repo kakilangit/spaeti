@@ -32,6 +32,21 @@ jobs:
           {"name": "toolchain components", "run": "cargo clippy --version"}
         ]
 
+  # The runner hosts' disk cleaner deletes files on long-lived machines; a wrong
+  # rule there breaks every consumer's build, so it is exercised here on both OSes.
+  runner-cleanup:
+    name: Runner cleanup (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - run: sh runners/cleanup/test.sh
+
   # The images plumbing, end to end on a throwaway image: two entries build
   # a one-file scratch image (different payloads, so two distinct digests)
   # and push by digest to this repository's own ghcr namespace, spaeti
