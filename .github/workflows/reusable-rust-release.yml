@@ -3,8 +3,8 @@ name: Rust Release (reusable)
 
 # Called by consumer repositories on their version tag push; never runs on
 # spaeti's own pushes. The caller grants `contents: write` (the GitHub
-# Release and its assets) and `id-token: write` (crates.io Trusted
-# Publishing), and passes `secrets: inherit` so the caller's release token
+# Release and its assets), adds `id-token: write` to publish to crates.io or
+# npm (Trusted Publishing) and `packages: write` for images, and passes `secrets: inherit` so the caller's release token
 # reaches the job that needs it.
 #
 # Two shapes share this workflow. A crate repo passes `packages` (or its own
@@ -429,15 +429,16 @@ jobs:
     # request is merged, before this workflow runs. Whether a crate needs
     # publishing is a registry question, answered by the preflight step.
     # id-token: write is what crates.io Trusted Publishing exchanges for a
-    # short-lived publish token. The GitHub environment must match the
-    # environment registered in the crate's Trusted Publisher config.
+    # short-lived publish token. The caller grants it: a job here that asked for
+    # it would make every caller grant it, app repositories too. The job holds
+    # the caller's whole token, so its checkout keeps none. The GitHub
+    # environment must match the one registered in the crate's Trusted Publisher config.
     environment: ${{ inputs.crates-environment }}
-    permissions:
-      id-token: write
-      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Set up Rust
         uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
@@ -541,16 +542,15 @@ jobs:
     # artifact, and a rejected crates.io publish must not strand it.
     needs: [check-version, gate]
     if: inputs.npm-package != ''
-    # id-token: write is what npm Trusted Publishing exchanges for a
-    # short-lived publish credential — no long-lived token in the repository.
+    # id-token: write, which the caller grants, is what npm Trusted Publishing
+    # exchanges for a short-lived publish credential — no long-lived token in the repository.
     # The environment must match the one in the npm Trusted Publisher config.
     environment: ${{ inputs.npm-environment }}
-    permissions:
-      id-token: write
-      contents: read
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # Node 24 ships npm 11.6, past the 11.5.1 floor Trusted Publishing needs.
       - name: Set up Node
@@ -720,9 +720,6 @@ jobs:
     # caller's token with exactly those permissions: the entry's login is
     # `docker login ghcr.io --username $GITHUB_ACTOR --password-stdin
     # <<< $GITHUB_TOKEN`.
-    permissions:
-      contents: read
-      packages: write
     env:
       GITHUB_TOKEN: ${{ github.token }}
     strategy:
@@ -732,6 +729,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       # No rust toolchain here, unlike the artifact builds: the build
       # happens inside the entry's docker build, and the run brings whatever
@@ -808,9 +807,6 @@ jobs:
     # packages: write is what pushes the manifest list; the caller must
     # grant it on the calling job — a reusable workflow can narrow, never
     # widen, what the caller was given.
-    permissions:
-      contents: read
-      packages: write
     strategy:
       fail-fast: false
       matrix:

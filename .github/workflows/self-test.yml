@@ -32,6 +32,21 @@ jobs:
           {"name": "toolchain components", "run": "cargo clippy --version"}
         ]
 
+  # An app repository grants its release `contents: write` and nothing else.
+  # GitHub refuses to start a run when any job of a called workflow, skipped or
+  # not, asks for more than the caller grants, so this caller grants exactly
+  # that and never runs: a job asking for more fails this whole workflow here
+  # instead of on a consumer's tag.
+  release-permissions:
+    name: Release asks an app for no more than contents
+    if: false
+    permissions:
+      contents: write
+    uses: ./.github/workflows/reusable-rust-release.yml
+    with:
+      toolchain: "1.100"
+      gate: '[{"name": "never runs", "run": "true"}]'
+
   # The runner hosts' disk cleaner deletes files on long-lived machines; a wrong
   # rule there breaks every consumer's build, so it is exercised here on both OSes.
   runner-cleanup:
