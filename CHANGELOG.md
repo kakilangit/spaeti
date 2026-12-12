@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.13.3](https://github.com/kakilangit/spaeti/compare/v0.13.2...v0.13.3) (2026-12-12)
+
+
+### Bug Fixes
+
+* **runners:** add a runner disk cleaner that never half-deletes a crate ([#50](https://github.com/kakilangit/spaeti/issues/50)) ([0f328c4](https://github.com/kakilangit/spaeti/commit/0f328c41b802ce9fca20d27b0e22f8238879a51c1fdeeae7688ea7e8c140cc6e))
+
 ## [0.13.2](https://github.com/kakilangit/spaeti/compare/v0.13.1...v0.13.2) (2026-12-11)
 
 
