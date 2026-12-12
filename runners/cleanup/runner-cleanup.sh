@@ -157,7 +157,8 @@ if [ "$(pct)" -ge "$HARD" ]; then
     drop "$d/.cargo/registry"
     for x in "$d"/_work/_temp/*; do drop "$x"; done
   done
-  if command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
+  # -a removes images and containers a job that just started may be about to use
+  if ! busy && command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; then
     act docker system prune -af
     act docker builder prune -af
   fi

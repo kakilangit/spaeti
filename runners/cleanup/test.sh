@@ -8,7 +8,8 @@ trap 'rm -rf "$tmp"' EXIT
 mkdir -p "$tmp/bin"
 for c in docker apt-get journalctl; do printf '#!/bin/sh\nexit 1\n' >"$tmp/bin/$c"; chmod +x "$tmp/bin/$c"; done
 # PGREP_RC: 1 is idle, 0 is a running job, anything else is a broken pgrep
-printf '#!/bin/sh\nexit "${PGREP_RC:-1}"\n' >"$tmp/bin/pgrep"; chmod +x "$tmp/bin/pgrep"
+# PGREP_ONCE: a file; idle on the first call, busy ever after - a job that starts mid-run
+printf '#!/bin/sh\nif [ -n "${PGREP_ONCE:-}" ]; then [ -f "$PGREP_ONCE" ] && exit 0; : >"$PGREP_ONCE"; fi\nexit "${PGREP_RC:-1}"\n' >"$tmp/bin/pgrep"; chmod +x "$tmp/bin/pgrep"
 
 r=$tmp/base/actions-runner-x
 src=$r/.cargo/registry/src/index
@@ -33,6 +34,7 @@ fresh() {
   echo x >"$r/target/debug/from-source"; old "$r/target/debug/from-source"
   echo x >"$r/target/debug/fresh"
   echo x >"$tmp/outside/keep/file"; old "$tmp/outside/keep/file"
+  echo x >"$tmp/outside/keep/x.log"; old "$tmp/outside/keep/x.log"
 }
 untouched() { [ -f "$src/broken-1.0.0/.cargo-ok" ] && [ -f "$cache/old.crate" ] && [ -f "$r/target/debug/fresh" ] || fail "$1: something was deleted"; }
 
@@ -65,6 +67,8 @@ for rc in 0 2; do
   fresh; PGREP_RC=$rc; export PGREP_RC; run 0 0 || true; untouched "pgrep exit $rc"
 done
 unset PGREP_RC
+fresh; rm -f "$tmp/once"; PGREP_ONCE=$tmp/once; export PGREP_ONCE; run 0 0 || true; untouched "job starting mid-run"
+unset PGREP_ONCE
 
 # dry run changes nothing; an unknown argument does not run
 fresh; run 0 0 --dry-run || true; untouched "dry run"
@@ -77,6 +81,6 @@ for bad in "$tmp/outside" "$tmp/base/actions-runner-x/../../outside" "$tmp/base/
 done
 for link in target .cargo/registry/src _work/_temp _diag; do
   fresh; rm -rf "${r:?}/$link"; ln -s "$tmp/outside" "$r/$link"; run 0 101 || true; run 0 0 || true
-  [ -f "$tmp/outside/keep/file" ] || fail "symlink $link deleted outside"
+  [ -f "$tmp/outside/keep/file" ] && [ -f "$tmp/outside/keep/x.log" ] || fail "symlink $link deleted outside"
 done
 echo "ok"
