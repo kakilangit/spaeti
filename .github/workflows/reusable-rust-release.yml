@@ -79,6 +79,14 @@ on:
         type: string
         required: false
         default: ""
+      artifacts-first:
+        description: >-
+          JSON array of build entries, the same shape as artifacts, that are
+          built and attached before any of those: for a binary another build
+          needs, named there in `fetch`. Empty = none.
+        type: string
+        required: false
+        default: ""
       images:
         description: >-
           JSON array of container build entries, one job each:
@@ -589,7 +597,7 @@ jobs:
           npm publish --access public
           echo "Published $NPM_PACKAGE@$VERSION to npm"
 
-  artifacts:
+  artifacts-first:
     name: "${{ matrix.artifact.name }}"
     runs-on: ${{ matrix.artifact.labels }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
@@ -600,7 +608,7 @@ jobs:
     # multi-platform build runs for a release that cannot happen.
     if: |
       always() &&
-      inputs.artifacts != '' &&
+      inputs.artifacts-first != '' &&
       needs.check-release.result == 'success' &&
       needs.gate.result == 'success' &&
       (needs.check-release.outputs.release-exists == 'true' || needs.create-release.result == 'success') &&
@@ -614,8 +622,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        artifact: ${{ fromJSON(inputs.artifacts || '[]') }}
-    steps:
+        artifact: ${{ fromJSON(inputs.artifacts-first || '[]') }}
+    steps: &artifact-steps
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -632,6 +640,15 @@ jobs:
         if: inputs.rustfmt-nightly != ''
         shell: bash
         run: rustup toolchain install "${{ inputs.rustfmt-nightly }}" --profile minimal --component rustfmt
+
+      - name: Fetch the files this build needs
+        if: matrix.artifact.fetch != ''
+        env:
+          GH_TOKEN: ${{ secrets.release-token || github.token }}
+          FETCH: ${{ matrix.artifact.fetch }}
+          TAG: ${{ github.ref_name }}
+        shell: bash
+        run: gh release download "$TAG" --repo "$RELEASE_REPOSITORY" --pattern "$FETCH" --dir fetched --clobber
 
       - name: ${{ matrix.artifact.name }}
         env:
@@ -656,6 +673,35 @@ jobs:
           # --clobber replaces a file a failed earlier attempt left behind.
           gh release upload "${{ github.ref_name }}" ${{ matrix.artifact.files }} \
             --repo "$RELEASE_REPOSITORY" --clobber
+
+  artifacts:
+    name: "${{ matrix.artifact.name }}"
+    runs-on: ${{ matrix.artifact.labels }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    needs: [check-version, check-release, gate, publish, npm, create-release, artifacts-first]
+    # There is a release to attach to only two ways: create-release made it,
+    # or check-release saw it already there. Every other path — a failed
+    # check-release, a failed gate, a failed publish — skips this job, so no
+    # multi-platform build runs for a release that cannot happen.
+    if: |
+      always() &&
+      inputs.artifacts != '' &&
+      needs.check-release.result == 'success' &&
+      needs.gate.result == 'success' &&
+      (needs.check-release.outputs.release-exists == 'true' || needs.create-release.result == 'success') &&
+      (needs.publish.result == 'success' || needs.publish.result == 'skipped') &&
+      (needs.npm.result == 'success' || needs.npm.result == 'skipped') &&
+      (needs.artifacts-first.result == 'success' || needs.artifacts-first.result == 'skipped')
+    # One job per entry, each on its own runner: the packages are built where
+    # they run, and the files are attached from the job that built them —
+    # nothing is stored as a workflow artifact.
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        artifact: ${{ fromJSON(inputs.artifacts || '[]') }}
+    steps: *artifact-steps
 
   plan-images:
     name: Plan the image merges
