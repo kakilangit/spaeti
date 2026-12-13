@@ -83,7 +83,10 @@ on:
         description: >-
           JSON array of build entries, the same shape as artifacts, that are
           built and attached before any of those: for a binary another build
-          needs, named there in `fetch`. Empty = none.
+          needs. An entry's `fetch` is one glob of release file names,
+          downloaded into fetched/ before its run (not executable: chmod
+          what the run executes). One failed entry skips every artifacts
+          build. Empty = none.
         type: string
         required: false
         default: ""

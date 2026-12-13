@@ -230,6 +230,12 @@ jobs:
       contents: write                       # the GitHub Release and its assets
 ```
 
+A build that needs another's output splits in two: `artifacts-first`, the same
+shape, is built and attached first, and an `artifacts` entry's `fetch` (one glob
+of release file names) is downloaded into `fetched/` before its `run`. The token
+is given to the download only. Downloaded files are not executable, and one
+failed first build skips every `artifacts` build.
+
 The GitHub Release is created before the artifact jobs run; when it already
 exists (a rerun), the files are attached again with `--clobber`. Packages are
 attached from the job that built them — nothing is stored as a workflow
