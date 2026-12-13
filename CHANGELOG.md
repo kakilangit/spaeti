@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.14.0](https://github.com/kakilangit/spaeti/compare/v0.13.4...v0.14.0) (2026-12-13)
+
+
+### Features
+
+* **release:** build some artifacts first and let later builds fetch them ([#54](https://github.com/kakilangit/spaeti/issues/54)) ([76f5532](https://github.com/kakilangit/spaeti/commit/76f55321d42bbb15b45b19ed12ad5d59f560c01c3aa65f6be404e316dd972e1e))
+
 ## [0.13.4](https://github.com/kakilangit/spaeti/compare/v0.13.3...v0.13.4) (2026-12-12)
 
 
