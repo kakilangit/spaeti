@@ -32,6 +32,19 @@ jobs:
           {"name": "toolchain components", "run": "cargo clippy --version"}
         ]
 
+  jdk-plumbing:
+    name: Reusable JDK CI, gate as data
+    uses: ./.github/workflows/reusable-jdk-ci.yml
+    with:
+      java-version: "21"
+      # No Gradle build here, and nothing to cache.
+      use-cache: false
+      timeout-minutes: 5
+      gate: |
+        [
+          {"name": "pinned jdk", "run": "java -version 2>&1 | grep -q '\\\"21'"}
+        ]
+
   # An app repository grants its release `contents: write` and nothing else.
   # GitHub refuses to start a run when any job of a called workflow, skipped or
   # not, asks for more than the caller grants, so this caller grants exactly
