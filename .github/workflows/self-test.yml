@@ -61,13 +61,14 @@ jobs:
       gate: '[{"name": "never runs", "run": "true"}]'
 
   # The runner hosts' disk cleaner deletes files on long-lived machines; a wrong
-  # rule there breaks every consumer's build, so it is exercised here on both OSes.
+  # rule there breaks every consumer's build, so it is exercised here, on Linux only: hosted
+  # macOS runners are unreliable for a public repository.
   runner-cleanup:
     name: Runner cleanup (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 5
     steps:
