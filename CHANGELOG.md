@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.15.0](https://github.com/kakilangit/spaeti/compare/v0.14.0...v0.15.0) (2026-12-29)
+
+
+### Features
+
+* **ci:** add a reusable JDK CI workflow ([#56](https://github.com/kakilangit/spaeti/issues/56)) ([723dfb4](https://github.com/kakilangit/spaeti/commit/723dfb407bc7d76cb5f0d3552c4a2d49c8a29acbf32a6eb51d8fa056d26a27e7))
+
 ## [0.14.0](https://github.com/kakilangit/spaeti/compare/v0.13.4...v0.14.0) (2026-12-13)
 
 
