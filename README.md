@@ -102,6 +102,22 @@ calls this file with two plain entries and a `cargo clippy --version` one, which
 is what caught the missing component on 2026-12-11. A caller's own gate needs no
 Rust workspace, so the test costs seconds.
 
+### `.github/workflows/reusable-jdk-ci.yml`
+
+The same split for Kotlin and Java: spaeti checks out, installs the pinned
+Temurin JDK, caches Gradle's home, guards forks and runs your gate entries;
+the checks are the repository's. Inputs: `gate` and `java-version` (required),
+`runners`, `timeout-minutes`, `use-cache`, `trusted-only`, as for Rust.
+
+```yaml
+jobs:
+  ci:
+    uses: kakilangit/spaeti/.github/workflows/reusable-jdk-ci.yml@vX.Y.Z
+    with:
+      java-version: "21"
+      gate: '[{"name": "make ci", "run": "make ci"}]'
+```
+
 ### Multi-platform
 
 One call, several platforms. Every step runs `shell: bash` (present on the
